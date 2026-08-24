@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: colombian-tax-postgres
+    environment:
+      POSTGRES_USER: tax
+      POSTGRES_PASSWORD: tax
+      POSTGRES_DB: colombian_tax
+    ports:
+      - '54329:5432'
+    volumes:
+      - taxpgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U tax -d colombian_tax']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  taxpgdata:

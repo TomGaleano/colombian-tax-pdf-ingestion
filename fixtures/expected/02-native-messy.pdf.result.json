@@ -1,0 +1,11 @@
+{
+  "filename": "02-native-messy.pdf",
+  "selectedRoute": "text_llm",
+  "status": "succeeded",
+  "counts": {
+    "records": 10,
+    "accepted": 10,
+    "rejected": 0
+  },
+  "validationScore": 1
+}

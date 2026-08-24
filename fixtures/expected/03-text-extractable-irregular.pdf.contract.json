@@ -1,0 +1,165 @@
+{
+  "contractVersion": 2,
+  "seed": 20260823,
+  "filename": "03-text-extractable-irregular.pdf",
+  "metadata": {
+    "tableType": "ganancias_ocasionales",
+    "name": "Ganancias ocasionales personas naturales - tabla mixta 2025",
+    "legalBasis": "Articulos 300 y siguientes del Estatuto Tributario",
+    "decreeResolucion": null,
+    "taxYear": 2025,
+    "uvtValueCop": "46096",
+    "effectiveFrom": "2025-01-01",
+    "effectiveTo": null
+  },
+  "rows": [
+    {
+      "rowId": "mixed-1",
+      "kind": "bracket",
+      "description": "Loterias, rifas y apuestas",
+      "lowerUvt": "0",
+      "upperUvt": null,
+      "lowerCop": null,
+      "upperCop": null,
+      "rateText": "22%",
+      "rate": "0.22",
+      "baseDeductionUvt": null,
+      "formulaText": null,
+      "printed": {
+        "label": "0 UVT en adelante",
+        "lower": "0 UVT",
+        "upper": "en adelante",
+        "rate": "22%"
+      }
+    },
+    {
+      "rowId": "mixed-2",
+      "kind": "bracket",
+      "description": "Ventas de activos fijos",
+      "lowerUvt": null,
+      "upperUvt": null,
+      "lowerCop": "1.596,93",
+      "upperCop": "28.335,26",
+      "rateText": "15%",
+      "rate": "0.15",
+      "baseDeductionUvt": null,
+      "formulaText": null,
+      "printed": {
+        "label": "Rango expresado en COP",
+        "lower": "1.596,93 COP",
+        "upper": "28.335,26 COP",
+        "rate": "15%"
+      }
+    },
+    {
+      "rowId": "mixed-3",
+      "kind": "bracket",
+      "description": "Premios en especie",
+      "lowerUvt": "24",
+      "upperUvt": "949",
+      "lowerCop": null,
+      "upperCop": null,
+      "rateText": "16%",
+      "rate": "0.16",
+      "baseDeductionUvt": null,
+      "formulaText": null,
+      "printed": {
+        "label": "24-949 UVT",
+        "lower": "24 UVT",
+        "upper": "949 UVT",
+        "rate": "16%"
+      }
+    },
+    {
+      "rowId": "mixed-4",
+      "kind": "bracket",
+      "description": "Otros ingresos ocasionales",
+      "lowerUvt": "949",
+      "upperUvt": null,
+      "lowerCop": null,
+      "upperCop": null,
+      "rateText": "15%",
+      "rate": "0.15",
+      "baseDeductionUvt": null,
+      "formulaText": null,
+      "printed": {
+        "label": "949 UVT en adelante",
+        "lower": "949 UVT",
+        "upper": "en adelante",
+        "rate": "15%"
+      }
+    }
+  ],
+  "expectedRecordCount": 4,
+  "contractHash": "bd8b740c72daf3e971167a6ec64ecdf0ff8ed5cc1e15a6482a071419f60d8119",
+  "expectedRecords": [
+    {
+      "rowId": "mixed-1",
+      "kind": "bracket",
+      "tableType": "ganancias_ocasionales",
+      "taxYear": 2025,
+      "incomeLowerUvt": "0",
+      "incomeUpperUvt": null,
+      "incomeLowerCop": "0",
+      "incomeUpperCop": null,
+      "marginalRate": "0.22",
+      "baseDeductionUvt": null,
+      "conceptName": null,
+      "filerType": null,
+      "minBaseUvt": null,
+      "minBaseCop": null,
+      "rate": null
+    },
+    {
+      "rowId": "mixed-2",
+      "kind": "bracket",
+      "tableType": "ganancias_ocasionales",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": "1596.93",
+      "incomeUpperCop": "28335.26",
+      "marginalRate": "0.15",
+      "baseDeductionUvt": null,
+      "conceptName": null,
+      "filerType": null,
+      "minBaseUvt": null,
+      "minBaseCop": null,
+      "rate": null
+    },
+    {
+      "rowId": "mixed-3",
+      "kind": "bracket",
+      "tableType": "ganancias_ocasionales",
+      "taxYear": 2025,
+      "incomeLowerUvt": "24",
+      "incomeUpperUvt": "949",
+      "incomeLowerCop": "1106304",
+      "incomeUpperCop": "43745104",
+      "marginalRate": "0.16",
+      "baseDeductionUvt": null,
+      "conceptName": null,
+      "filerType": null,
+      "minBaseUvt": null,
+      "minBaseCop": null,
+      "rate": null
+    },
+    {
+      "rowId": "mixed-4",
+      "kind": "bracket",
+      "tableType": "ganancias_ocasionales",
+      "taxYear": 2025,
+      "incomeLowerUvt": "949",
+      "incomeUpperUvt": null,
+      "incomeLowerCop": "43745104",
+      "incomeUpperCop": null,
+      "marginalRate": "0.15",
+      "baseDeductionUvt": null,
+      "conceptName": null,
+      "filerType": null,
+      "minBaseUvt": null,
+      "minBaseCop": null,
+      "rate": null
+    }
+  ]
+}

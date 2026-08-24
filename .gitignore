@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Secrets - never commit
+.env
+.env.local
+.env.*.local
+.env.production
+
+# Build output
+dist/
+.mastra/
+src/mastra/public/
+*.tsbuildinfo
+
+# Test artifacts
+coverage/
+.vitest/
+
+# Local databases
+*.db
+*.sqlite
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+src/mastra/public/

@@ -1,0 +1,91 @@
+{
+  "text": {
+    "result": {
+      "metadata": {
+        "tableType": "ganancias_ocasionales",
+        "name": "GANANCIAS OCASIONALES PERSONAS NATURALES - TABLA MIXTA 2025",
+        "legalBasis": "Articulos 300 y siguientes del Estatuto Tributario",
+        "decreeResolucion": null,
+        "taxYear": 2025,
+        "uvtValueCop": "46.096",
+        "effectiveFrom": null,
+        "effectiveTo": null
+      },
+      "records": [
+        {
+          "kind": "bracket",
+          "tableType": "ganancias_ocasionales",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "0 UVT",
+          "incomeUpperUvt": null,
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "22%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "Loterias, rifas y apuestas",
+          "sourceEvidence": "Loterias, rifas y apuestas   0 UVT   en adelante   22%",
+          "rawText": "Loterias, rifas y apuestas   0 UVT   en adelante   22%"
+        },
+        {
+          "kind": "bracket",
+          "tableType": "ganancias_ocasionales",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": null,
+          "incomeUpperUvt": null,
+          "incomeLowerCop": "1.596,93 COP",
+          "incomeUpperCop": "28.335,26 COP",
+          "marginalRate": "15%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "Ventas de activos fijos",
+          "sourceEvidence": "Ventas de activos fijos   1.596,93 COP   28.335,26 COP   15%",
+          "rawText": "Ventas de activos fijos   1.596,93 COP   28.335,26 COP   15%"
+        },
+        {
+          "kind": "bracket",
+          "tableType": "ganancias_ocasionales",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "24 UVT",
+          "incomeUpperUvt": "949 UVT",
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "16%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "Premios en especie",
+          "sourceEvidence": "Premios en especie   24 UVT   949 UVT   16%",
+          "rawText": "Premios en especie   24 UVT   949 UVT   16%"
+        },
+        {
+          "kind": "bracket",
+          "tableType": "ganancias_ocasionales",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "949 UVT",
+          "incomeUpperUvt": null,
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "15%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "Otros ingresos ocasionales",
+          "sourceEvidence": "Otros ingresos ocasionales   949 UVT   en adelante   15%",
+          "rawText": "Otros ingresos ocasionales   949 UVT   en adelante   15%"
+        }
+      ]
+    },
+    "model": {
+      "modelName": "mimo-v2.5",
+      "promptVersion": "1.0.0"
+    }
+  },
+  "images": null
+}

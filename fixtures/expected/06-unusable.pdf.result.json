@@ -1,0 +1,11 @@
+{
+  "filename": "06-unusable.pdf",
+  "selectedRoute": "vision_llm",
+  "status": "manual_review",
+  "counts": {
+    "records": 0,
+    "accepted": 0,
+    "rejected": 0
+  },
+  "validationScore": 0
+}

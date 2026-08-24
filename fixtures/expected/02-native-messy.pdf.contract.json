@@ -1,0 +1,296 @@
+{
+  "contractVersion": 2,
+  "seed": 20260823,
+  "filename": "02-native-messy.pdf",
+  "metadata": {
+    "tableType": "retencion_por_concepto",
+    "name": "Retencion en la fuente por conceptos - vigencia 2025",
+    "legalBasis": "Articulo 388 del Estatuto Tributario",
+    "decreeResolucion": null,
+    "taxYear": 2025,
+    "uvtValueCop": "46096",
+    "effectiveFrom": "2025-01-01",
+    "effectiveTo": null
+  },
+  "rows": [
+    {
+      "rowId": "concept-1",
+      "kind": "concept",
+      "conceptName": "Honorarios y comisiones",
+      "entries": [
+        {
+          "filerType": "declarante",
+          "minBaseUvt": "4",
+          "minBaseCop": null,
+          "rateText": "10,2%",
+          "rate": "0.102"
+        },
+        {
+          "filerType": "no_declarante",
+          "minBaseUvt": "4",
+          "minBaseCop": null,
+          "rateText": "14,7%",
+          "rate": "0.147"
+        }
+      ]
+    },
+    {
+      "rowId": "concept-2",
+      "kind": "concept",
+      "conceptName": "Servicios",
+      "entries": [
+        {
+          "filerType": "declarante",
+          "minBaseUvt": "5",
+          "minBaseCop": null,
+          "rateText": "6,7%",
+          "rate": "0.067"
+        },
+        {
+          "filerType": "no_declarante",
+          "minBaseUvt": "5",
+          "minBaseCop": null,
+          "rateText": "10,2%",
+          "rate": "0.102"
+        }
+      ]
+    },
+    {
+      "rowId": "concept-3",
+      "kind": "concept",
+      "conceptName": "Compras",
+      "entries": [
+        {
+          "filerType": "declarante",
+          "minBaseUvt": "23",
+          "minBaseCop": null,
+          "rateText": "1,8%",
+          "rate": "0.018"
+        },
+        {
+          "filerType": "no_declarante",
+          "minBaseUvt": "23",
+          "minBaseCop": null,
+          "rateText": "2,1%",
+          "rate": "0.021"
+        }
+      ]
+    },
+    {
+      "rowId": "concept-4",
+      "kind": "concept",
+      "conceptName": "Ventas",
+      "entries": [
+        {
+          "filerType": "declarante",
+          "minBaseUvt": "26",
+          "minBaseCop": null,
+          "rateText": "0,9%",
+          "rate": "0.009"
+        },
+        {
+          "filerType": "no_declarante",
+          "minBaseUvt": "26",
+          "minBaseCop": null,
+          "rateText": "3,2%",
+          "rate": "0.032"
+        }
+      ]
+    },
+    {
+      "rowId": "concept-5",
+      "kind": "concept",
+      "conceptName": "Pagos por contratos de construccion",
+      "entries": [
+        {
+          "filerType": "declarante",
+          "minBaseUvt": "9",
+          "minBaseCop": null,
+          "rateText": "2,2%",
+          "rate": "0.022"
+        },
+        {
+          "filerType": "no_declarante",
+          "minBaseUvt": "9",
+          "minBaseCop": null,
+          "rateText": "4,9%",
+          "rate": "0.049"
+        }
+      ]
+    }
+  ],
+  "expectedRecordCount": 10,
+  "contractHash": "62b5f1d6b3d2c0a8433378854e86975cae134abe2cc7cf29937f461fe7cb0677",
+  "expectedRecords": [
+    {
+      "rowId": "concept-1",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Honorarios y comisiones",
+      "filerType": "declarante",
+      "minBaseUvt": "4",
+      "minBaseCop": "184384",
+      "rate": "0.102"
+    },
+    {
+      "rowId": "concept-1",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Honorarios y comisiones",
+      "filerType": "no_declarante",
+      "minBaseUvt": "4",
+      "minBaseCop": "184384",
+      "rate": "0.147"
+    },
+    {
+      "rowId": "concept-2",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Servicios",
+      "filerType": "declarante",
+      "minBaseUvt": "5",
+      "minBaseCop": "230480",
+      "rate": "0.067"
+    },
+    {
+      "rowId": "concept-2",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Servicios",
+      "filerType": "no_declarante",
+      "minBaseUvt": "5",
+      "minBaseCop": "230480",
+      "rate": "0.102"
+    },
+    {
+      "rowId": "concept-3",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Compras",
+      "filerType": "declarante",
+      "minBaseUvt": "23",
+      "minBaseCop": "1060208",
+      "rate": "0.018"
+    },
+    {
+      "rowId": "concept-3",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Compras",
+      "filerType": "no_declarante",
+      "minBaseUvt": "23",
+      "minBaseCop": "1060208",
+      "rate": "0.021"
+    },
+    {
+      "rowId": "concept-4",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Ventas",
+      "filerType": "declarante",
+      "minBaseUvt": "26",
+      "minBaseCop": "1198496",
+      "rate": "0.009"
+    },
+    {
+      "rowId": "concept-4",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Ventas",
+      "filerType": "no_declarante",
+      "minBaseUvt": "26",
+      "minBaseCop": "1198496",
+      "rate": "0.032"
+    },
+    {
+      "rowId": "concept-5",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Pagos por contratos de construccion",
+      "filerType": "declarante",
+      "minBaseUvt": "9",
+      "minBaseCop": "414864",
+      "rate": "0.022"
+    },
+    {
+      "rowId": "concept-5",
+      "kind": "concept",
+      "tableType": "retencion_por_concepto",
+      "taxYear": 2025,
+      "incomeLowerUvt": null,
+      "incomeUpperUvt": null,
+      "incomeLowerCop": null,
+      "incomeUpperCop": null,
+      "marginalRate": null,
+      "baseDeductionUvt": null,
+      "conceptName": "Pagos por contratos de construccion",
+      "filerType": "no_declarante",
+      "minBaseUvt": "9",
+      "minBaseCop": "414864",
+      "rate": "0.049"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "name": "colombian-tax-pdf-ingestion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ingests Colombian tax-table PDFs, extracts normalized tax records into PostgreSQL, and exposes a read API on Mastra.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "scripts": {
+    "dev": "mastra dev --env .env",
+    "build": "node scripts/bundle-fixtures.mjs && mastra build",
+    "start": "mastra start",
+    "deploy": "mastra deploy",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:workflow": "vitest run tests/workflow",
+    "test:integration": "vitest run tests/integration",
+    "test:golden": "vitest run tests/golden",
+    "test:e2e:live": "RUN_LIVE_E2E=true vitest run tests/e2e",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx scripts/db-migrate.ts",
+    "fixtures:generate:native": "tsx scripts/generate-fixtures.ts --native-only",
+    "fixtures:bundle": "node scripts/bundle-fixtures.mjs",
+    "fixtures:generate": "tsx scripts/generate-fixtures.ts",
+    "ingest:fixtures": "tsx scripts/ingest-fixtures.ts",
+    "verify:golden": "tsx scripts/verify-golden-fixtures.ts",
+    "openapi:export": "tsx scripts/export-openapi.ts"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "^1.0.22",
+    "@mastra/core": "^1.61.0",
+    "@mastra/observability": "^1.17.1",
+    "@mastra/pg": "^1.21.1",
+    "ai": "^5.0.120",
+    "drizzle-orm": "^0.45.2",
+    "mupdf": "^1.28.0",
+    "pdf-lib": "^1.17.1",
+    "pg": "^8.23.0",
+    "unpdf": "^1.8.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.2",
+    "@types/node": "^25.8.0",
+    "@types/pg": "^8.23.0",
+    "@types/pngjs": "^6.0.5",
+    "drizzle-kit": "^0.31.10",
+    "eslint": "^9.39.2",
+    "eslint-config-prettier": "^10.1.8",
+    "mastra": "^1.26.0",
+    "pngjs": "^7.0.0",
+    "prettier": "^3.7.5",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.50.1",
+    "vitest": "^4.1.11"
+  }
+}

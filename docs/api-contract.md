@@ -1,0 +1,95 @@
+# API contract
+
+Base URL: deployment URL (see evaluator walkthrough). All bodies are JSON. Custom routes are validated with Zod; invalid input → `400` with `{ error, details[] }`.
+
+## Authentication
+
+| Endpoint | Auth |
+|---|---|
+| `GET /health` | public |
+| `GET /v1/tax-tables`, `GET /v1/tax-tables/:tableId`, `GET /v1/tax-tables/:tableId/brackets` | public |
+| `GET /v1/withholding-concepts` | public |
+| `POST /v1/ingestions` | `X-API-Key: <INGESTION_API_KEY>` |
+| `GET /v1/ingestions/:ingestionId` | `X-API-Key: <INGESTION_API_KEY>` |
+| Built-in Mastra endpoints (`/api/agents/*`, `/api/workflows/*`, …) | same SimpleAuth token via `X-API-Key` |
+
+Errors from auth: `401 {"error":"Missing or invalid X-API-Key header"}`.
+
+## Endpoints
+
+### GET /health
+`200 {"status":"ok","database":"up","timestamp":"…"}` — `503` when the application database is unreachable.
+
+### GET /v1/tax-tables
+Query: `table_type?` (enum), `tax_year?` (int), `page?` (≥1, default 1), `page_size?` (1–100, default 50).
+Stable sort: `tax_year DESC, table_type, id`. Returns active versions only.
+
+```json
+{
+  "data": [
+    { "id": "uuid", "documentId": "uuid", "tableType": "retencion_salarios",
+      "legalBasis": "Artículo 383 Estatuto Tributario", "taxYear": 2025,
+      "uvtValueCop": 46096, "effectiveFrom": "2025-01-01", "effectiveTo": null, "isActive": true }
+  ],
+  "pagination": { "page": 1, "pageSize": 50, "total": 3 }
+}
+```
+
+Empty result for valid filters without matches: `{"data":[],"pagination":{…,"total":0}}`.
+Invalid filter values → `400`.
+
+### GET /v1/tax-tables/:tableId
+`404` when unknown/inactive. Adds `sourceDocument` block (`filename`, `sha256`, `pageCount`, extraction route) and full ordered `brackets[]` each with:
+
+```json
+{ "rangeOrder": 2, "incomeLowerUvt": 150, "incomeUpperUvt": null,
+  "marginalRate": 0.28, "baseDeductionUvt": 10.55,
+  "formulaText": "(Ingresos lab-150 UVT)*28% + 10,55 UVT",
+  "rawText": "150 en adelante UVT | 28%",
+  "source": { "page": 1, "row": "3", "evidence": "De 150 UVT en adelante" } }
+```
+
+`incomeUpperUvt: null` = open-ended (`en adelante`). Rates are decimals.
+
+### GET /v1/tax-tables/:tableId/brackets
+Bracket rows only (same shape as above).
+
+### GET /v1/withholding-concepts
+Query: `concept_name?` (case-insensitive substring), `filer_type?` (`declarante|no_declarante|ambos`), `tax_year?`, pagination.
+
+```json
+{ "id": "uuid", "taxTableId": "uuid", "conceptName": "Honorarios y comisiones",
+  "filerType": "declarante", "minimumBaseUvt": 4, "rate": 0.1,
+  "legalArticle": "Artículo 388 E.T.", "legalBasis": "…",
+  "source": { "documentId": "uuid", "page": 1, "evidence": "verbatim row text" } }
+```
+
+### POST /v1/ingestions
+Headers: `X-API-Key`, `Content-Type: application/json`.
+Body: `{ "documentReference": "fixture://<name>.pdf" }` — only bundled fixture names are accepted (regex-validated, no traversal).
+Responses:
+- `202 {"ingestionId":"uuid","status":"accepted"}` — pipeline runs in background.
+- `400` invalid body · `401` bad key.
+
+### GET /v1/ingestions/:ingestionId
+Protected. Safe diagnostics only — never prompts or credentials.
+
+```json
+{ "id": "uuid", "status": "manual_review", "selectedRoute": "vision_llm",
+  "routeConfidence": 0.85, "validationScore": null,
+  "parserVersion": "1.0.0", "promptVersion": "1.0.0", "modelName": "deepseek-v4-flash-vision-exp",
+  "counts": { "records": 0, "accepted": 0, "rejected": 0 },
+  "failureReason": null,
+  "reviewReasons": ["no text layer found (image-only document)"],
+  "stepErrors": {},
+  "trace": { "mastraRunId": "uuid" },
+  "document": { "id": "uuid", "filename": "06-unusable.pdf", "sha256": "…", "pageCount": 1, "storageReference": "…" },
+  "startedAt": "…", "completedAt": "…" }
+```
+
+Statuses: `queued → running → succeeded | partial | failed | manual_review`.
+Unknown id → `404`.
+
+## OpenAPI
+
+Served at `/api/openapi.json`; Swagger UI at `/swagger-ui`. The committed contract lives at `docs/api/openapi.json`; CI checks drift via `pnpm openapi:export -- --check`.

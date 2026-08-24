@@ -1,0 +1,11 @@
+{
+  "filename": "01-native-clean.pdf",
+  "selectedRoute": "native",
+  "status": "succeeded",
+  "counts": {
+    "records": 7,
+    "accepted": 7,
+    "rejected": 0
+  },
+  "validationScore": 1
+}

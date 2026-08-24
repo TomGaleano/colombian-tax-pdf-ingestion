@@ -1,0 +1,121 @@
+{
+  "description": "Fixture matrix for the Colombian tax PDF ingestion service. Each entry declares how the fixture was generated, which extraction route the deterministic classifier must choose, and the expected terminal outcome of the ingestion workflow.",
+  "fixtures": [
+    {
+      "filename": "01-native-clean.pdf",
+      "tableContent": "Articulo 383 E.T. rentas de trabajo 2025 (7 brackets, UVT 2025 = COP 46.096)",
+      "generation": {
+        "method": "programmatic-pdf-lib",
+        "notes": "True text layer, perfectly aligned columns"
+      },
+      "expectedRoute": "native",
+      "expectedOutcome": "succeeded",
+      "expectedRecordCountRange": {
+        "min": 7,
+        "max": 7
+      },
+      "goldenExpectations": "fixtures/expected/01-native-clean.result.json",
+      "contractPath": "fixtures/expected/01-native-clean.pdf.contract.json",
+      "contractHash": "0c57df5847191dc3f7f2289131a5028efcb94f66a9a69bf4714130f3e57ad301",
+      "contractRecordCount": 7,
+      "pdfSha256": "e71a33b022ca88851f68d1dde161eb1614652368b1c3f8e8d4e68ee2a4f52cfb"
+    },
+    {
+      "filename": "02-native-messy.pdf",
+      "tableContent": "Articulo 388 E.T. retencion por conceptos 2025 (5 concepts x declarante/no declarante)",
+      "generation": {
+        "method": "programmatic-pdf-lib-degraded-layout",
+        "notes": "Multiline cells, jittered columns break naive column alignment"
+      },
+      "expectedRoute": "text_llm",
+      "expectedOutcome": "succeeded",
+      "expectedRecordCountRange": {
+        "min": 8,
+        "max": 12
+      },
+      "goldenExpectations": "fixtures/expected/02-native-messy.result.json",
+      "contractPath": "fixtures/expected/02-native-messy.pdf.contract.json",
+      "contractHash": "62b5f1d6b3d2c0a8433378854e86975cae134abe2cc7cf29937f461fe7cb0677",
+      "contractRecordCount": 10,
+      "pdfSha256": "e274397ebe71de2adb43d75d50af79b59ce2166a6b4e3de2da73596f06b7d4d9"
+    },
+    {
+      "filename": "03-text-extractable-irregular.pdf",
+      "tableContent": "Ganancias ocasionales mixta UVT/COP con formatos colombianos y notas",
+      "generation": {
+        "method": "programmatic-pdf-lib-mixed-units",
+        "notes": "Mixed units, Colombian number formats, footnotes, ragged columns"
+      },
+      "expectedRoute": "text_llm",
+      "expectedOutcome": "succeeded",
+      "expectedRecordCountRange": {
+        "min": 3,
+        "max": 6
+      },
+      "goldenExpectations": "fixtures/expected/03-text-extractable-irregular.result.json",
+      "contractPath": "fixtures/expected/03-text-extractable-irregular.pdf.contract.json",
+      "contractHash": "bd8b740c72daf3e971167a6ec64ecdf0ff8ed5cc1e15a6482a071419f60d8119",
+      "contractRecordCount": 4,
+      "pdfSha256": "65cbbe7b8115c9c9045c85c5817f0a588e7cc2bef12dec1d3d1208a1dca030cd"
+    },
+    {
+      "filename": "04-image-scan-clean.pdf",
+      "tableContent": "Scan of the Articulo 383 table (same content family as 01)",
+      "generation": {
+        "method": "openai-gpt-image-2-or-deterministic-fallback",
+        "notes": "Image-only PDF; crisp rasterization of a clean table page"
+      },
+      "expectedRoute": "vision_llm",
+      "expectedOutcome": "succeeded",
+      "expectedRecordCountRange": {
+        "min": 4,
+        "max": 10
+      },
+      "goldenExpectations": "fixtures/expected/04-image-scan-clean.result.json",
+      "contractPath": "fixtures/expected/04-image-scan-clean.pdf.contract.json",
+      "contractHash": "41939d92d1eda238cc76b069172ed36877420665d033c27d5305cf2994270f34",
+      "contractRecordCount": 7,
+      "pdfSha256": "8a8584ddae1fafbf3e60ea2905239d0c49c27e08be11ff061722bbc58df51daf"
+    },
+    {
+      "filename": "05-image-scan-degraded.pdf",
+      "tableContent": "Degraded scan of the Articulo 388 concepts table",
+      "generation": {
+        "method": "openai-gpt-image-2-or-deterministic-fallback",
+        "notes": "Skew, shadow, blur, low contrast - readable by vision models above threshold"
+      },
+      "expectedRoute": "vision_llm",
+      "expectedOutcome": "succeeded_or_manual_review_threshold",
+      "expectedRecordCountRange": {
+        "min": 0,
+        "max": 14
+      },
+      "goldenExpectations": "fixtures/expected/05-image-scan-degraded.result.json",
+      "contractPath": "fixtures/expected/05-image-scan-degraded.pdf.contract.json",
+      "contractHash": "c564039282a9b379dc93d4ba638dd5619f15bb081818e3f896de46c8e99633b4",
+      "contractRecordCount": 10,
+      "pdfSha256": "63ea819e6ff29241272fbd47db93c8d9bd2bc10eba7d07139e8fa8c3b8facb42"
+    },
+    {
+      "filename": "06-unusable.pdf",
+      "tableContent": "Severely degraded crop of a mixed-units table (unreadable)",
+      "generation": {
+        "method": "openai-gpt-image-2-or-deterministic-fallback",
+        "notes": "Rotation + crop + heavy blur + noise; evidence insufficient for publication"
+      },
+      "expectedRoute": "vision_llm",
+      "expectedOutcome": "manual_review",
+      "expectedRecordCountRange": {
+        "min": 0,
+        "max": 0
+      },
+      "goldenExpectations": "fixtures/expected/06-unusable.result.json",
+      "contractPath": "fixtures/expected/06-unusable.pdf.contract.json",
+      "contractHash": "e27170218fa6b09b0a8a2f4e7f4d330b6fcca61942630f8ae017b4e7b53bc6e3",
+      "contractRecordCount": 4,
+      "pdfSha256": "035e3a6fab34b33fbca424e788a11977231cf5c23c099ed7db00cf4e18acfb77"
+    }
+  ],
+  "routingNotes": "manual_review can be reached two ways: the classifier may route directly (unreadable documents, zero pages), or any downstream gate (extraction failure, validation below threshold) quarantines the run before persistence. Fixture 06 exercises the second path.",
+  "goldenPolicy": "CI replays every fixture through the in-process workflow with mocked/recording adapters and compares canonical results against fixtures/expected/. Live-model golden runs are opt-in via RUN_LIVE_GOLDEN=true."
+}

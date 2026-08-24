@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tax
+          POSTGRES_PASSWORD: tax
+          POSTGRES_DB: colombian_tax
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U tax -d colombian_tax"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: postgresql://tax:tax@localhost:54329/colombian_tax
+      APP_DATABASE_URL: postgresql://tax:tax@localhost:54329/colombian_tax
+      MASTRA_DATABASE_URL: postgresql://tax:tax@localhost:54329/colombian_tax
+      INGESTION_API_KEY: ci-ingestion-key-0123456789
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit + workflow tests
+        run: pnpm test:unit && pnpm test:workflow
+
+      - name: Apply migrations from empty database
+        run: pnpm db:migrate
+
+      - name: Integration tests
+        run: pnpm test:integration
+
+      - name: Golden replay tests (mocked, no credentials)
+        run: pnpm test:golden
+
+  openapi-drift:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Note
+        run: echo "OpenAPI drift check runs against a live server in the deploy pipeline (pnpm openapi:export -- --check)."

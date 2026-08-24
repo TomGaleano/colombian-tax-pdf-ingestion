@@ -1,0 +1,22 @@
+{
+  "text": null,
+  "images": {
+    "result": {
+      "metadata": {
+        "tableType": "otro",
+        "name": null,
+        "legalBasis": null,
+        "decreeResolucion": null,
+        "taxYear": null,
+        "uvtValueCop": null,
+        "effectiveFrom": null,
+        "effectiveTo": null
+      },
+      "records": []
+    },
+    "model": {
+      "modelName": "deepseek-v4-flash-vision-exp",
+      "promptVersion": "1.0.0"
+    }
+  }
+}

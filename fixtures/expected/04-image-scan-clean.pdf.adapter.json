@@ -1,0 +1,142 @@
+{
+  "text": null,
+  "images": {
+    "result": {
+      "metadata": {
+        "tableType": "retencion_salarios",
+        "name": null,
+        "legalBasis": "Artículo 383 del Estatuto Tributario",
+        "decreeResolucion": null,
+        "taxYear": 2025,
+        "uvtValueCop": "46.096",
+        "effectiveFrom": null,
+        "effectiveTo": null
+      },
+      "records": [
+        {
+          "kind": "bracket",
+          "tableType": "retencion_salarios",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "0",
+          "incomeUpperUvt": "92",
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "0%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "1",
+          "sourceEvidence": "Rango de ingresos laborales 0 92 0%",
+          "rawText": null
+        },
+        {
+          "kind": "bracket",
+          "tableType": "retencion_salarios",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "92",
+          "incomeUpperUvt": "167",
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "19%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "2",
+          "sourceEvidence": "Rango de ingresos laborales 92 167 19%",
+          "rawText": null
+        },
+        {
+          "kind": "bracket",
+          "tableType": "retencion_salarios",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "167",
+          "incomeUpperUvt": "367",
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "26%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "3",
+          "sourceEvidence": "Rango de ingresos laborales 167 367 26%",
+          "rawText": null
+        },
+        {
+          "kind": "bracket",
+          "tableType": "retencion_salarios",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "367",
+          "incomeUpperUvt": "673",
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "31%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "4",
+          "sourceEvidence": "Rango de ingresos laborales 367 673 31%",
+          "rawText": null
+        },
+        {
+          "kind": "bracket",
+          "tableType": "retencion_salarios",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "673",
+          "incomeUpperUvt": "1041",
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "35%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "5",
+          "sourceEvidence": "Rango de ingresos laborales 673 1041 35%",
+          "rawText": null
+        },
+        {
+          "kind": "bracket",
+          "tableType": "retencion_salarios",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "1041",
+          "incomeUpperUvt": "2380",
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "38%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "6",
+          "sourceEvidence": "Rango de ingresos laborales 1041 2380 38%",
+          "rawText": null
+        },
+        {
+          "kind": "bracket",
+          "tableType": "retencion_salarios",
+          "taxYear": 2025,
+          "filingStatus": null,
+          "incomeLowerUvt": "2380",
+          "incomeUpperUvt": null,
+          "incomeLowerCop": null,
+          "incomeUpperCop": null,
+          "marginalRate": "39%",
+          "baseDeductionUvt": null,
+          "formulaText": null,
+          "sourcePage": 1,
+          "sourceRow": "7",
+          "sourceEvidence": "Rango de ingresos laborales 2380 en adelante 39%",
+          "rawText": null
+        }
+      ]
+    },
+    "model": {
+      "modelName": "deepseek-v4-flash-vision-exp",
+      "promptVersion": "1.0.0"
+    }
+  }
+}
