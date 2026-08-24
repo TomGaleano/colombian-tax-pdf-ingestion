@@ -71,6 +71,23 @@ Flat-rate tables (`ganancias_ocasionales`, concept tables) may hold independent 
 - Optional `Idempotency-Key` header makes network retries safe.
 - A startup + periodic recovery sweep marks runs stranded in `queued`/`running` beyond 2 hours as `failed` so a crashed worker cannot strand rows forever.
 
+## Parallel batch ingestion (ADR 0009)
+
+`POST /v1/ingestions/batch` accepts up to `MAX_BATCH_SIZE` (25) fixture references and drives the traditional single-document pipeline for each through one Mastra workflow:
+
+```
+batch-ingest-documents
+  .map(items)
+  .foreach(ingest-one-document, { concurrency: per-run resolver })
+  .then(finalize-batch)
+```
+
+- **Foreach body**: `ingest-one-document` invokes `ingest-tax-document` exactly as the single route does (`createRun()` + `start()`), so every durability property applies per item. The try/catch here is the isolation boundary — a failing document finalizes its own run row as `failed` and reports an item result instead of cancelling siblings (Mastra foreach kills its queue when a child entry fails, so the wrapper never rethrows).
+- **Concurrency**: resolved at execution time from run input via a `ForeachConcurrencyResolver` (workflow graphs are shared across runs; only a resolver may vary concurrency safely), clamped to `MAX_BATCH_CONCURRENCY` (4) and the global budget. Default 2.
+- **Admission**: batches reserve their declared concurrency from the global `INGESTION_CONCURRENCY` budget up front — standalone runs count one slot each, active batches their declared concurrency. Worst-case model pressure is therefore bounded at `batch_concurrency × VISION_PAGE_CONCURRENCY` simultaneous LLM calls.
+- **State**: one transaction inserts the `batch` parent plus queued children (`run_kind`, `batch_id`, `batch_concurrency` columns); children adopt the full single-run lifecycle, so finalize/supersession/recovery behave unchanged. The parent's status derives deterministically from child results after the foreach completes.
+
+
 ## Quarantine behavior
 
 `manual_review` is reached two ways:

@@ -6,6 +6,7 @@ import { createAppDb } from '../infrastructure/database/app-db.js';
 import { recoverStaleRunningRuns } from '../infrastructure/database/repositories/ingestion-run.repository.js';
 import { createMastraStorage } from './storage.js';
 import { ingestTaxDocumentWorkflow } from './workflows/ingest-tax-document.workflow.js';
+import { batchIngestDocumentsWorkflow } from './workflows/batch-ingest-documents.workflow.js';
 import { healthRoute } from './routes/health.route.js';
 import {
   getTaxTableRoute,
@@ -14,6 +15,10 @@ import {
 } from './routes/tax-tables.route.js';
 import { listWithholdingConceptsRoute } from './routes/withholding-concepts.route.js';
 import { createIngestionRoute, getIngestionRoute } from './routes/ingestion.route.js';
+import {
+  createBatchIngestionRoute,
+  getBatchIngestionRoute,
+} from './routes/ingestion-batch.route.js';
 import { errorHandlerMiddleware } from './middleware/error-handler.middleware.js';
 import { requestIdMiddleware } from './middleware/request-id.middleware.js';
 
@@ -21,7 +26,7 @@ const env = getEnv();
 
 export const mastra = new Mastra({
   storage: createMastraStorage(),
-  workflows: { ingestTaxDocumentWorkflow },
+  workflows: { ingestTaxDocumentWorkflow, batchIngestDocumentsWorkflow },
   observability: createObservability(),
   server: {
     // Global request pipeline for custom routes.
@@ -49,6 +54,8 @@ export const mastra = new Mastra({
       listWithholdingConceptsRoute,
       createIngestionRoute,
       getIngestionRoute,
+      createBatchIngestionRoute,
+      getBatchIngestionRoute,
     ],
     build: {
       openAPIDocs: true,

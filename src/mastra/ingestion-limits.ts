@@ -1,4 +1,8 @@
-import { INGESTION_RATE_LIMIT_PER_MINUTE } from '../domain/constants/taxonomy.js';
+import {
+  DEFAULT_BATCH_CONCURRENCY,
+  INGESTION_RATE_LIMIT_PER_MINUTE,
+  MAX_BATCH_CONCURRENCY,
+} from '../domain/constants/taxonomy.js';
 import { ApiValidationError } from './middleware/error-handler.middleware.js';
 
 /**
@@ -93,6 +97,46 @@ export function assertWithinRateLimit(apiKey: string, now: number = Date.now()):
 export function assertQueueHasCapacity(activeRuns: number, limit: number): void {
   if (activeRuns >= limit) {
     throw new IngestionConcurrencyExceededError();
+  }
+}
+
+export class IngestionBatchConcurrencyExceededError extends ApiValidationError {
+  constructor() {
+    super(
+      'Batch would exceed the ingestion pipeline budget; retry with a smaller batch or once slots free',
+      429,
+    );
+    this.name = 'IngestionBatchConcurrencyExceededError';
+  }
+}
+
+/**
+ * Resolves the foreach concurrency for a batch: the client's ask (or the
+ * default) clamped to the per-batch ceiling and to whatever is left of the
+ * global pipeline budget. Pure so tests can pin every clamp.
+ */
+export function clampBatchConcurrency(
+  requested: number | undefined,
+  globalLimit: number,
+): number {
+  const base = requested ?? DEFAULT_BATCH_CONCURRENCY;
+  return Math.max(1, Math.min(Math.floor(base), MAX_BATCH_CONCURRENCY, globalLimit));
+}
+
+/**
+ * Throws 429 when reserving `requestedConcurrency` pipelines for a new batch
+ * would push total reserved slots (standalone runs + declared batch
+ * concurrency) past the global budget. Batches reserve their declared
+ * concurrency up front, which keeps the cap truthful while children run
+ * fire-and-forget inside foreach.
+ */
+export function assertBatchWithinCapacity(
+  reservedSlots: number,
+  requestedConcurrency: number,
+  limit: number,
+): void {
+  if (reservedSlots + requestedConcurrency > limit) {
+    throw new IngestionBatchConcurrencyExceededError();
   }
 }
 

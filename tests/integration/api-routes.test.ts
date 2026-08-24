@@ -11,7 +11,12 @@ import {
 } from '../../src/mastra/routes/tax-tables.route.js';
 import { listWithholdingConceptsRoute } from '../../src/mastra/routes/withholding-concepts.route.js';
 import { createIngestionRoute, getIngestionRoute } from '../../src/mastra/routes/ingestion.route.js';
+import {
+  createBatchIngestionRoute,
+  getBatchIngestionRoute,
+} from '../../src/mastra/routes/ingestion-batch.route.js';
 import { ApiValidationError } from '../../src/mastra/middleware/error-handler.middleware.js';
+import { MAX_BATCH_SIZE } from '../../src/domain/constants/taxonomy.js';
 
 /**
  * Invokes a registered route handler through the same error boundary the
@@ -345,5 +350,178 @@ describe.sequential('custom API routes', () => {
     });
     const response = await invoke(createIngestionRoute, c);
     expect(response.status).toBe(400);
+  });
+
+  describe('batch ingestion (POST /v1/ingestions/batch)', () => {
+    interface BatchResponse {
+      batchId: string;
+      status: string;
+      concurrency?: number;
+      reused?: boolean;
+      items?: Array<{ ingestionId: string; documentReference: string }>;
+    }
+
+    async function postBatch(
+      body: unknown,
+      headers: Record<string, string> = { 'x-api-key': process.env.INGESTION_API_KEY! },
+    ): Promise<{ response: Response; body?: BatchResponse }> {
+      const context = stubContext({ method: 'POST', body, headers });
+      const response = await invoke(createBatchIngestionRoute, context.c);
+      if (response.status !== 202) return { response };
+      return { response, body: context.responses[0]!.body as BatchResponse };
+    }
+
+    async function fetchBatch(batchId: string): Promise<{
+      status: string;
+      concurrency: number | null;
+      counts: {
+        documents: number;
+        byStatus: Record<string, number>;
+        records: number;
+        accepted: number;
+      };
+      items: Array<{
+        ingestionId: string;
+        status: string;
+        selectedRoute: string | null;
+        counts: { records: number; accepted: number; rejected: number };
+        failureReason: string | null;
+        documentId: string | null;
+      }>;
+    }> {
+      const { c, responses } = stubContext({
+        params: { batchId },
+        headers: { 'x-api-key': process.env.INGESTION_API_KEY! },
+      });
+      await invoke(getBatchIngestionRoute, c);
+      return responses[0]!.body as never;
+    }
+
+    async function waitUntilTerminal(batchId: string): Promise<Awaited<ReturnType<typeof fetchBatch>>> {
+      const deadline = Date.now() + 30_000;
+      let snapshot = await fetchBatch(batchId);
+      while (['queued', 'running'].includes(snapshot.status) && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        snapshot = await fetchBatch(batchId);
+      }
+      return snapshot;
+    }
+
+    /**
+     * Earlier tests in this file start fire-and-forget single ingestions; the
+     * durable queue-depth cap counts their rows. Batch admission tests need a
+     * quiet queue, so wait until every reserved slot drains.
+     */
+    async function drainActiveRuns(): Promise<void> {
+      const { countReservedPipelineSlots } = await import(
+        '../../src/infrastructure/database/repositories/ingestion-run.repository.js'
+      );
+      const db = createAppDb();
+      const deadline = Date.now() + 20_000;
+      while (Date.now() < deadline) {
+        const { standalone, batchSlots } = await countReservedPipelineSlots(db);
+        if (standalone + batchSlots === 0) return;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      throw new Error('active ingestion runs did not drain within 20s');
+    }
+
+    it('requires a valid X-API-Key', async () => {
+      const { response } = await postBatch({ documents: ['fixture://01-native-clean.pdf'] }, {});
+      expect(response.status).toBe(401);
+    });
+
+    it('rejects empty and oversized document lists with 400', async () => {
+      const empty = await postBatch({ documents: [] });
+      expect(empty.response.status).toBe(400);
+
+      const oversized = await postBatch({
+        documents: Array.from({ length: MAX_BATCH_SIZE + 1 }, (_, i) => `fixture://pad-${i}.pdf`),
+      });
+      expect(oversized.response.status).toBe(400);
+    });
+
+    it('rejects references that do not resolve to bundled fixtures with 400', async () => {
+      // Regex-valid but absent on disk: must fail at submission, not mid-batch.
+      const { response } = await postBatch({
+        documents: ['fixture://01-native-clean.pdf', 'fixture://does-not-exist.pdf'],
+      });
+      expect(response.status).toBe(400);
+    });
+
+    it('returns 429 when the batch reservation would exceed the pipeline budget', async () => {
+      const db = createAppDb();
+      const filler = await db
+        .insert(ingestionRuns)
+        .values([
+          { status: 'running' },
+          { status: 'queued' },
+        ])
+        .returning({ id: ingestionRuns.id });
+      try {
+        const { response } = await postBatch({ documents: ['fixture://01-native-clean.pdf'] });
+        expect(response.status).toBe(429);
+      } finally {
+        await db
+          .delete(ingestionRuns)
+          .where(inArray(ingestionRuns.id, filler.map(f => f.id)));
+      }
+    });
+
+    it('honors the Idempotency-Key header across retries', async () => {
+      await drainActiveRuns();
+      const key = `idem-batch-${crypto.randomUUID()}`;
+      const headers = {
+        'x-api-key': process.env.INGESTION_API_KEY!,
+        'idempotency-key': key,
+      };
+
+      const first = await postBatch({ documents: ['fixture://01-native-clean.pdf'] }, headers);
+      expect(first.response.status).toBe(202);
+      expect(first.body!.reused).toBeFalsy();
+
+      const retry = await postBatch({ documents: ['fixture://01-native-clean.pdf'] }, headers);
+      expect(retry.response.status).toBe(202);
+      expect(retry.body!.reused).toBe(true);
+      expect(retry.body!.batchId).toBe(first.body!.batchId);
+    });
+
+    it('ingests every document in parallel and aggregates child results', async () => {
+      await drainActiveRuns();
+      // Deterministic regardless of provider keys: vision extraction is forced
+      // to reject so the image-only fixture quarantines without model calls.
+      const { setExtractionAdapter } = await import('../../src/infrastructure/llm/extraction-adapter.js');
+      setExtractionAdapter({
+        extractFromText: async () => {
+          throw new Error('not expected on these routes');
+        },
+        extractFromImages: async () => {
+          throw new Error('OPENCODE_API_KEY is not configured; LLM extraction routes are unavailable');
+        },
+      });
+
+      try {
+        const accepted = await postBatch({
+          documents: ['fixture://01-native-clean.pdf', 'fixture://06-unusable.pdf'],
+        });
+        expect(accepted.response.status).toBe(202);
+        expect(accepted.body!.concurrency).toBeGreaterThan(0);
+        expect(accepted.body!.items).toHaveLength(2);
+        expect(accepted.body!.items![0]!.documentReference).toBe('fixture://01-native-clean.pdf');
+
+        const final = await waitUntilTerminal(accepted.body!.batchId);
+        expect(final.status).toBe('manual_review');
+        expect(final.counts.documents).toBe(2);
+        expect(final.counts.byStatus).toEqual({ succeeded: 1, manual_review: 1 });
+        expect(final.items[0]!.status).toBe('succeeded');
+        expect(final.items[0]!.selectedRoute).toBe('native');
+        expect(final.items[0]!.counts.accepted).toBeGreaterThan(0);
+        expect(final.items[0]!.documentId).not.toBeNull();
+        expect(final.items[1]!.status).toBe('manual_review');
+        expect(final.items[1]!.counts.accepted).toBe(0);
+      } finally {
+        setExtractionAdapter(null);
+      }
+    }, 45_000);
   });
 });

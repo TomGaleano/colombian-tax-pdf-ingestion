@@ -12,6 +12,8 @@ Base URL: deployment URL (see evaluator walkthrough). All bodies are JSON. Custo
 | `GET /v1/withholding-concepts` | public |
 | `POST /v1/ingestions` | `X-API-Key: <INGESTION_API_KEY>` |
 | `GET /v1/ingestions/:ingestionId` | `X-API-Key: <INGESTION_API_KEY>` |
+| `POST /v1/ingestions/batch` | `X-API-Key: <INGESTION_API_KEY>` |
+| `GET /v1/ingestions/batches/:batchId` | `X-API-Key: <INGESTION_API_KEY>` |
 | Built-in Mastra endpoints (`/api/agents/*`, `/api/workflows/*`, …) | same SimpleAuth token via `X-API-Key` |
 
 Errors from auth: `401 {"error":"Missing or invalid X-API-Key header"}`. The key is compared in constant time; the public dev fallback key is rejected at boot unless explicitly allowed for local development.
@@ -101,6 +103,41 @@ Protected. Safe diagnostics only — never prompts or credentials.
 
 Statuses: `queued → running → succeeded | partial | failed | manual_review`.
 Unknown id → `404`.
+
+### POST /v1/ingestions/batch
+Headers: same as single ingestion (`X-API-Key`, optional `Idempotency-Key`).
+Body:
+
+```json
+{ "documents": ["fixture://01-native-clean.pdf", "fixture://06-unusable.pdf"], "concurrency": 2 }
+```
+
+- `documents`: 1–`MAX_BATCH_SIZE` (25) fixture references. Every reference must resolve to a bundled fixture or the whole request is rejected with `400` before any state is created.
+- `concurrency` (optional): parallel pipelines for this batch; clamped to `MAX_BATCH_CONCURRENCY` (4) and the global budget, default 2.
+
+One parent run plus one child run per document is created in a single transaction, then one `foreach` workflow invokes the traditional ingestion pipeline per document up to `concurrency` at a time. Per-item failures are isolated: a failing document never cancels its siblings.
+
+Admission control: same per-key rate limit (one request = one unit); the batch reserves its clamped concurrency against the global `INGESTION_CONCURRENCY` budget — standalone runs consume one slot each, active batches their declared concurrency. Over-budget requests get `429`.
+
+Responses:
+- `202 {"batchId":"uuid","status":"accepted","concurrency":2,"items":[{"ingestionId":"uuid","documentReference":"fixture://…"}]}`.
+- `202 {"batchId":"uuid","status":"…","reused":true}` — idempotent replay returns the original batch.
+- `400` invalid body or unresolvable reference · `401` bad key · `429` rate limit or budget exhausted.
+
+### GET /v1/ingestions/batches/:batchId
+Protected aggregate view: parent status plus per-document children.
+
+```json
+{ "id": "uuid", "status": "partial", "concurrency": 2,
+  "counts": { "documents": 3, "byStatus": { "succeeded": 2, "failed": 1 }, "records": 14, "accepted": 14, "rejected": 0 },
+  "failureReason": null, "startedAt": "…", "completedAt": "…",
+  "trace": { "mastraRunId": "uuid" },
+  "items": [ { "ingestionId": "uuid", "status": "succeeded", "selectedRoute": "native",
+               "counts": { "records": 7, "accepted": 7, "rejected": 0 },
+               "failureReason": null, "reviewReasons": [], "documentId": "uuid" } ] }
+```
+
+Parent status derives from the children: all failed → `failed`, some failed → `partial`, any `manual_review` without failures → `manual_review`, else `succeeded`. Unknown id or non-batch id → `404`.
 
 ## OpenAPI
 

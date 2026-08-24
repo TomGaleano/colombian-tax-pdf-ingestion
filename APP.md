@@ -551,6 +551,10 @@ Return:
 
 `GET /v1/ingestions/:ingestionId` must expose status, chosen route, document hash, record counts, validation summary, and safe error/review reasons. It must never return secret prompt data or provider credentials.
 
+### Implemented extension: parallel batch ingestion (ADR 0009)
+
+Beyond the brief, the service also exposes `POST /v1/ingestions/batch` (up to 25 fixture references through one `foreach` workflow that invokes the single-document pipeline per item, with client-tunable concurrency clamped to the global pipeline budget) and `GET /v1/ingestions/batches/:batchId` (aggregate parent status plus per-document children). Rationale and alternatives: `docs/decisions/0009-parallel-batch-ingestion.md`.
+
 ## Observability
 
 Mastra trace views are useful evidence but are not the authoritative application database.

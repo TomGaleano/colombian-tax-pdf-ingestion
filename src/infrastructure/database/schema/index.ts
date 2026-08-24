@@ -12,6 +12,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 /**
@@ -53,6 +54,16 @@ export const ingestionRuns = appSchema.table(
     mastraRunId: text('mastra_trace_id'),
     /** Client-supplied idempotency key: a retry with the same key never duplicates a run. */
     idempotencyKey: text('idempotency_key'),
+    /**
+     * Row role in the batch model (ADR 0009): 'single' is a classic one-document
+     * run, 'batch' is the parent aggregate created by POST /v1/ingestions/batch,
+     * 'batch_item' is one per-document child of a batch parent.
+     */
+    runKind: text('run_kind').notNull().default('single'),
+    /** Parent batch run for 'batch_item' rows; null for single/batch rows. */
+    batchId: uuid('batch_id').references((): AnyPgColumn => ingestionRuns.id),
+    /** Pipelines this batch may run in parallel; reserved at admission time. */
+    batchConcurrency: integer('batch_concurrency'),
     status: text().notNull().default('queued'),
     selectedRoute: text('selected_route'),
     routeConfidence: numeric('route_confidence', { precision: 6, scale: 4 }),
@@ -71,10 +82,15 @@ export const ingestionRuns = appSchema.table(
   },
   table => [
     index('ingestion_runs_document_idx').on(table.documentId),
+    index('ingestion_runs_batch_idx').on(table.batchId),
     uniqueIndex('ingestion_runs_idempotency_key_unique').on(table.idempotencyKey),
     check(
       'ingestion_runs_status_check',
       sql`${table.status} in ('queued', 'running', 'succeeded', 'partial', 'failed', 'manual_review')`,
+    ),
+    check(
+      'ingestion_runs_kind_check',
+      sql`${table.runKind} in ('single', 'batch', 'batch_item')`,
     ),
   ],
 );

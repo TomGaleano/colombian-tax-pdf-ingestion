@@ -85,6 +85,77 @@ export async function countActiveIngestionRuns(db: AppDatabase): Promise<number>
 }
 
 /**
+ * Pipeline slots reserved by durable work, split by row role (ADR 0009).
+ *
+ * - `standalone`: queued/running 'single' rows, one pipeline slot each.
+ * - `batchSlots`: for every queued/running 'batch' parent, its declared
+ *   `batch_concurrency`. Children are excluded: their parallelism is bounded
+ *   by the foreach concurrency already reserved through the parent.
+ */
+export async function countReservedPipelineSlots(
+  db: AppDatabase,
+): Promise<{ standalone: number; batchSlots: number }> {
+  const active = inArray(ingestionRuns.status, ['queued', 'running']);
+  const [single] = await db
+    .select({ total: count() })
+    .from(ingestionRuns)
+    .where(and(active, eq(ingestionRuns.runKind, 'single')));
+  const [batch] = await db
+    .select({ total: sql<number>`coalesce(sum(${ingestionRuns.batchConcurrency}), 0)` })
+    .from(ingestionRuns)
+    .where(and(active, eq(ingestionRuns.runKind, 'batch')));
+  return {
+    standalone: Number(single?.total ?? 0),
+    batchSlots: Number(batch?.total ?? 0),
+  };
+}
+
+export interface CreateBatchInput {
+  documentReferences: string[];
+  concurrency: number;
+  idempotencyKey?: string | null;
+}
+
+/**
+ * Creates the batch aggregate in one transaction: a 'batch' parent row plus
+ * one queued 'batch_item' child per document reference. Children get no
+ * idempotency keys; replay protection lives on the parent.
+ */
+export async function createBatchRunWithItems(db: AppDatabase, input: CreateBatchInput) {
+  return db.transaction(async tx => {
+    const [parent] = await tx
+      .insert(ingestionRuns)
+      .values({
+        runKind: 'batch',
+        status: 'queued',
+        batchConcurrency: input.concurrency,
+        idempotencyKey: input.idempotencyKey ?? null,
+      })
+      .returning();
+    const items = await tx
+      .insert(ingestionRuns)
+      .values(
+        input.documentReferences.map(() => ({
+          runKind: 'batch_item',
+          status: 'queued',
+          batchId: parent!.id,
+        })),
+      )
+      .returning();
+    return { parent: parent!, items };
+  });
+}
+
+/** Child runs of a batch parent, oldest first (submission order). */
+export async function listIngestionRunsByBatch(db: AppDatabase, batchId: string) {
+  return db
+    .select()
+    .from(ingestionRuns)
+    .where(eq(ingestionRuns.batchId, batchId))
+    .orderBy(ingestionRuns.startedAt);
+}
+
+/**
  * Crash recovery: runs stuck in `queued`/`running` older than `staleMinutes`
  * are marked `failed` so a crashed worker cannot strand rows forever.
  * Returns the ids of the recovered runs.

@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { resetTestDatabase } from '../helpers/reset-db.js';
 import { closeAppDb, createAppDb } from '../../src/infrastructure/database/app-db.js';
 import {
+  ingestionRuns,
   sourceDocuments,
   taxBrackets,
   taxTables,
@@ -252,6 +253,73 @@ describe.sequential('ingestion workflow persistence', () => {
       const db = createAppDb();
       const tables = await db.select().from(taxTables).where(eq(taxTables.isActive, 1));
       expect(tables.map(t => t.tableType)).toContain('renta_personas_naturales');
+    },
+    RUN_TIMEOUT,
+  );
+
+  it.skipIf(!process.env.TEST_DATABASE_URL)(
+    'batch workflow ingests items in parallel and isolates per-item failures',
+    async () => {
+      const db = createAppDb();
+      const documents = [
+        'fixture://01-native-clean.pdf',
+        // The route pre-validates references, but the workflow itself must be
+        // the isolation boundary: this item fails without cancelling the rest.
+        'fixture://missing-fixture-does-not-exist.pdf',
+      ];
+      // Same transactional creation path the API route uses.
+      const { createBatchRunWithItems } = await import(
+        '../../src/infrastructure/database/repositories/ingestion-run.repository.js'
+      );
+      const batch = await createBatchRunWithItems(db, {
+        documentReferences: documents,
+        concurrency: 2,
+      });
+
+      const workflow = mastra.getWorkflow('batchIngestDocumentsWorkflow');
+      const run = await workflow.createRun();
+      const outcome = await run.start({
+        inputData: {
+          batchRunId: batch.parent.id,
+          concurrency: 2,
+          items: documents.map((documentReference, index) => ({
+            ingestionRunId: batch.items[index]!.id,
+            documentReference,
+          })),
+        },
+      });
+      expect(outcome.status).toBe('success');
+
+      const results = (outcome as { result?: Array<Record<string, unknown>> }).result ?? [];
+      expect(results).toHaveLength(2);
+      // Order preserved; the healthy document still succeeded end-to-end.
+      expect(results[0]).toMatchObject({ status: 'succeeded', selectedRoute: 'native' });
+      expect((results[0]!.counts as { accepted: number }).accepted).toBeGreaterThan(0);
+      expect(results[1]).toMatchObject({ status: 'failed' });
+      expect(String(results[1]!.failureReason)).toContain('batch item failed');
+
+      // Every child run row reached a terminal state - none stranded.
+      const childRows = await db
+        .select()
+        .from(ingestionRuns)
+        .where(eq(ingestionRuns.batchId, batch.parent.id));
+      expect(childRows).toHaveLength(2);
+      for (const row of childRows) {
+        expect(['succeeded', 'failed', 'partial', 'manual_review']).toContain(row.status);
+      }
+      const failedRow = childRows.find(row => row.status === 'failed')!;
+      expect(failedRow.failureReason).toContain('batch item failed');
+
+      // Parent aggregate derived deterministically from the children.
+      const [parent] = await db
+        .select()
+        .from(ingestionRuns)
+        .where(eq(ingestionRuns.id, batch.parent.id));
+      expect(parent!.status).toBe('partial');
+
+      // The healthy document published exactly one active table (supersession intact).
+      const activeTables = await db.select().from(taxTables).where(eq(taxTables.isActive, 1));
+      expect(activeTables.filter(t => t.tableType === 'retencion_salarios')).toHaveLength(1);
     },
     RUN_TIMEOUT,
   );

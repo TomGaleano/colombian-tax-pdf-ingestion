@@ -33,6 +33,12 @@ export const LLM_TIMEOUT_MS = 90_000;
 export const INGESTION_CONCURRENCY_LIMIT = 2;
 /** Requests allowed per API key per rate window before 429 (POST /v1/ingestions). */
 export const INGESTION_RATE_LIMIT_PER_MINUTE = 60;
+/** Max documents accepted by a single batch request (POST /v1/ingestions/batch). */
+export const MAX_BATCH_SIZE = 25;
+/** Upper bound for a batch's parallel pipelines regardless of the global budget. */
+export const MAX_BATCH_CONCURRENCY = 4;
+/** Foreach concurrency used when the client does not ask for one explicitly. */
+export const DEFAULT_BATCH_CONCURRENCY = 2;
 
 /**
  * Deterministic routing thresholds. Stored alongside every classification so

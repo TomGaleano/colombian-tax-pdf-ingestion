@@ -27,6 +27,9 @@ erDiagram
         uuid document_id FK "set by profile-pdf once the document row exists"
         text mastra_trace_id "workflow runId -> Mastra trace"
         text idempotency_key "unique; client retries with the same key reuse the run"
+        text run_kind "single | batch | batch_item (ADR 0009)"
+        uuid batch_id FK "parent batch run for batch_item rows; null otherwise"
+        int batch_concurrency "declared foreach parallelism of a batch parent"
         text status "queued|running|succeeded|partial|failed|manual_review"
         text selected_route
         numeric route_confidence
@@ -110,4 +113,8 @@ All tables live in the PostgreSQL schema `app` (ADR 0006). DB-level CHECKs mirro
 - `source_documents.sha256` unique → same bytes map to one logical document (row is updated in place).
 - Partial unique index `(document_id, source_key) WHERE is_active = 1` → at most one live version per table identity.
 - Persist step runs supersede-then-insert inside one transaction; readers only ever see complete versions.
-- Optional `Idempotency-Key` on POST /v1/ingestions is unique across runs: network retries return the original run instead of starting duplicate pipelines.
+- Optional `Idempotency-Key` on POST /v1/ingestions (and /v1/ingestions/batch) is unique across runs: network retries return the original run/batch instead of starting duplicate pipelines.
+
+## Batch runs (ADR 0009)
+
+`POST /v1/ingestions/batch` inserts, in one transaction, a `batch` parent row plus one queued `batch_item` child per document. Children carry no idempotency keys — replay protection lives on the parent — and adopt the full single-run lifecycle once their foreach iteration starts. The parent's `batch_concurrency` records the parallelism reserved at admission; its terminal status derives from its children (`failed` when all children failed, `partial` when some did, `manual_review` when any needs review without failures, else `succeeded`).

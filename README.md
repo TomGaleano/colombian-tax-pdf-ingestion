@@ -14,17 +14,19 @@ A TypeScript service that ingests Colombian tax-table PDFs, extracts normalized 
 | Swagger UI | `<base>/swagger-ui` |
 
 Public: `GET /health` (platform liveness), `GET /v1/health` (readiness + DB connectivity), all `GET /v1/tax-*` and `GET /v1/withholding-concepts`.
-API-key protected (`X-API-Key`): `POST /v1/ingestions`, `GET /v1/ingestions/:id`, and every built-in Mastra workflow endpoint. Ingestion POSTs support an optional `Idempotency-Key` header for safe network retries and are admission-controlled (per-key rate limit + queue-depth cap, `429` when exceeded).
+API-key protected (`X-API-Key`): `POST /v1/ingestions`, `GET /v1/ingestions/:id`, `POST /v1/ingestions/batch`, `GET /v1/ingestions/batches/:batchId`, and every built-in Mastra workflow endpoint. Ingestion POSTs support an optional `Idempotency-Key` header for safe network retries and are admission-controlled (per-key rate limit + pipeline-budget cap, `429` when exceeded).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     E[Evaluator] -->|HTTPS GET| M[Mastra Platform Server]
-    O[Operator] -->|POST /v1/ingestions + X-API-Key| M
+    O[Operator] -->|POST /v1/ingestions or /batch + X-API-Key| M
 
     subgraph M[Single Mastra process]
       R[Custom Hono routes] --> W[ingest-tax-document workflow]
+      B[POST /v1/ingestions/batch] --> BW[batch-ingest-documents workflow<br/>foreach item, concurrency-bounded]
+      BW --> W
       W --> P[Profile PDF] --> C[Classify route]
       C --> N[native parser] & T[mimo-v2.5 text LLM] & V[deepseek vision]
       N & T & V --> Z[Normalize] --> Val[Validate gate] --> Pers[Persist idempotent] --> F[Finalize]
@@ -41,6 +43,7 @@ Key properties:
 - **Idempotent**: reprocessing a document supersedes its previous active tables inside one transaction; natural-key uniqueness prevents duplicate active rows; optional `Idempotency-Key` makes POST retries safe.
 - **Quarantine**: insufficient-confidence documents end in `manual_review`; no partial publication of unvalidated data.
 - **Bounded resources** (ADR 0008): per-page parallel vision extraction with a concurrency cap, LLM call timeouts, per-key rate limiting, durable queue-depth cap with `429`, and a stale-run recovery sweep.
+- **Parallel batch ingestion** (ADR 0009): one `foreach` workflow drives the traditional pipeline per submitted document, up to a client-tunable concurrency that reserves slots from the global pipeline budget; per-item failures are isolated and never cancel the rest of the batch.
 
 Details: [`docs/ingestion-pipeline.md`](docs/ingestion-pipeline.md), [`docs/c4-components.md`](docs/c4-components.md), [`docs/data-model.md`](docs/data-model.md).
 
@@ -105,6 +108,15 @@ curl -X POST http://localhost:4111/v1/ingestions \
 
 # Poll status (protected): status, route, counts, validation score, trace link
 curl -H "X-API-Key: $KEY" http://localhost:4111/v1/ingestions/<ingestionId>
+
+# Batch ingestion (protected): up to 25 documents through one foreach workflow
+curl -X POST http://localhost:4111/v1/ingestions/batch \
+  -H "Content-Type: application/json" -H "X-API-Key: $KEY" \
+  -H "Idempotency-Key: my-retry-safe-batch-1" \
+  -d '{"documents":["fixture://01-native-clean.pdf","fixture://06-unusable.pdf"],"concurrency":2}'
+
+# Poll batch status (protected): parent status + per-document children
+curl -H "X-API-Key: $KEY" http://localhost:4111/v1/ingestions/batches/<batchId>
 ```
 
 Response shape (all lists):
@@ -117,6 +129,8 @@ Response shape (all lists):
 ```
 
 Full contract: [`docs/api-contract.md`](docs/api-contract.md), machine-readable at `docs/api/openapi.json`.
+
+> **Extension (ADR 0009):** `POST /v1/ingestions/batch` ingests up to 25 documents through one `foreach` workflow with client-tunable, budget-clamped concurrency; `GET /v1/ingestions/batches/:batchId` aggregates per-document results. See [ADR 0009](docs/decisions/0009-parallel-batch-ingestion.md).
 
 ## Fixture matrix
 

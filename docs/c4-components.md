@@ -8,9 +8,10 @@ C4Component
     Person(operator, "Operator", "Triggers ingestions with an API key")
 
     System_Boundary(mastra, "Mastra Platform - single process") {
-        Component(routes, "Custom API routes", "Hono via registerApiRoute", "Health, tax tables, brackets, concepts, ingestion start/status; Zod-validated")
+        Component(routes, "Custom API routes", "Hono via registerApiRoute", "Health, tax tables, brackets, concepts, ingestion start/status, batch ingestion; Zod-validated")
         Component(middleware, "Middleware", "Hono", "Request id, error boundary, SimpleAuth for built-ins")
         Component(workflow, "ingest-tax-document workflow", "Mastra workflow", "profile > classify > branch(extract) > normalize > validate > persist > finalize")
+        Component(batchworkflow, "batch-ingest-documents workflow", "Mastra workflow", ".foreach item -> ingest-tax-document, concurrency resolver + slot reservation (ADR 0009)")
 
         Component(profiler, "PDF profiler", "unpdf/pdf.js", "SHA-256, page text stats, table candidates, column consistency")
         Component(classifier, "Route classifier", "TS domain service", "Deterministic thresholds + rationale; no LLM")
@@ -29,8 +30,10 @@ C4Component
     System_Ext(gateway, "OpenCode Zen gateway", "opencode-go model router")
 
     Rel(evaluator, routes, "GET /v1/... ")
-    Rel(operator, routes, "POST /v1/ingestions, X-API-Key")
+    Rel(operator, routes, "POST /v1/ingestions or /v1/ingestions/batch, X-API-Key")
     Rel(routes, workflow, "createRun + fire-and-forget start (202)")
+    Rel(routes, batchworkflow, "createBatchRunWithItems + fire-and-forget foreach run (202)")
+    Rel(batchworkflow, workflow, "one createRun + start per item, concurrency-bounded")
     Rel(workflow, profiler, "profiles fixture bytes")
     Rel(workflow, classifier, "decides route")
     Rel(workflow, native, "native route")
