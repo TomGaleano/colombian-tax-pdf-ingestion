@@ -1,8 +1,19 @@
 import { z } from 'zod';
-import { EXTRACTION_ROUTES, TABLE_TYPES } from '../../domain/constants/taxonomy.js';
-import { extractedRecordProposalSchema } from '../../domain/schemas/tax-record.schema.js';
+import { EXTRACTION_ROUTES } from '../../domain/constants/taxonomy.js';
+import {
+  extractionResultSchema,
+  normalizedTableSchema,
+} from '../../domain/schemas/tax-record.schema.js';
 
 /* ------------------------------ profile / classify ------------------------------ */
+
+export const positionedTextItemSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+  text: z.string(),
+});
 
 export const profiledDocumentSchema = z.object({
   id: z.string().uuid(),
@@ -13,6 +24,12 @@ export const profiledDocumentSchema = z.object({
   fileSizeBytes: z.number().int(),
 });
 
+/**
+ * Positioned items only needed by the native extractor. Carried once by the
+ * profile step result (the deterministic source of truth) and read by
+ * extraction steps via getStepResult('profile-pdf'); classification carries
+ * only the derived signals so snapshots never persist raw geometry twice.
+ */
 export const pdfProfileSignalsSchema = z.object({
   hasTextLayer: z.boolean(),
   extractedTextChars: z.number().int(),
@@ -22,24 +39,17 @@ export const pdfProfileSignalsSchema = z.object({
   nativeParseConfidence: z.number(),
   requiresOcr: z.boolean(),
   errors: z.array(z.string()),
-  pages: z.array(
-    z.array(
-      z.object({
-        x: z.number(),
-        y: z.number(),
-        width: z.number(),
-        height: z.number(),
-        text: z.string(),
-      }),
-    ),
-  ),
+});
+
+export const pdfProfileWithPagesSchema = pdfProfileSignalsSchema.extend({
+  pages: z.array(z.array(positionedTextItemSchema)),
 });
 
 export const profileStepOutputSchema = z.object({
   ingestionRunId: z.string().uuid(),
   documentReference: z.string(),
   document: profiledDocumentSchema,
-  profile: pdfProfileSignalsSchema,
+  profile: pdfProfileWithPagesSchema,
 });
 
 export const routeDecisionSchema = z.object({
@@ -63,21 +73,7 @@ export type ClassifyStepOutput = z.infer<typeof classifyStepOutputSchema>;
 export const extractionOutcomeSchema = z.object({
   route: z.enum(EXTRACTION_ROUTES),
   /** Raw proposals produced on the chosen route; empty when quarantined. */
-  results: z.array(
-    z.object({
-      metadata: z.object({
-        tableType: z.enum(TABLE_TYPES),
-        name: z.string().nullable(),
-        legalBasis: z.string().nullable(),
-        decreeResolucion: z.string().nullable(),
-        taxYear: z.number().int().nullable(),
-        uvtValueCop: z.string().nullable(),
-        effectiveFrom: z.string().nullable(),
-        effectiveTo: z.string().nullable(),
-      }),
-      records: z.array(extractedRecordProposalSchema),
-    }),
-  ),
+  results: z.array(extractionResultSchema),
   reviewMode: z.boolean(),
   reviewReasons: z.array(z.string()),
   notes: z.array(z.string()).default([]),
@@ -99,52 +95,7 @@ export type MergedExtraction = z.infer<typeof mergedExtractionSchema>;
 
 /* ------------------------------- normalize / validate ---------------------------- */
 
-export const normalizedTablesSchema = z.array(
-  z.object({
-    sourceKey: z.string(),
-    metadata: z.object({
-      tableType: z.enum(TABLE_TYPES),
-      name: z.string().nullable(),
-      legalBasis: z.string().nullable(),
-      decreeResolucion: z.string().nullable(),
-      taxYear: z.number().int().nullable(),
-      uvtValueCop: z.string().nullable(),
-      effectiveFrom: z.string().nullable(),
-      effectiveTo: z.string().nullable(),
-    }),
-    brackets: z.array(
-      z.object({
-        rangeOrder: z.number().int(),
-        incomeLowerUvt: z.string().nullable(),
-        incomeUpperUvt: z.string().nullable(),
-        incomeLowerCop: z.string().nullable(),
-        incomeUpperCop: z.string().nullable(),
-        marginalRate: z.string().nullable(),
-        baseDeductionUvt: z.string().nullable(),
-        formulaText: z.string().nullable(),
-        sourcePage: z.number().int(),
-        sourceRow: z.string().nullable(),
-        sourceEvidence: z.string(),
-        rawText: z.string().nullable(),
-      }),
-    ),
-    concepts: z.array(
-      z.object({
-        conceptName: z.string(),
-        conceptCode: z.string().nullable(),
-        filerType: z.string().nullable(),
-        minBaseUvt: z.string().nullable(),
-        minBaseCop: z.string().nullable(),
-        rate: z.string().nullable(),
-        legalArticle: z.string().nullable(),
-        sourcePage: z.number().int(),
-        sourceRow: z.string().nullable(),
-        sourceEvidence: z.string(),
-        rawText: z.string().nullable(),
-      }),
-    ),
-  }),
-);
+export const normalizedTablesSchema = z.array(normalizedTableSchema);
 
 export const normalizedStepOutputSchema = z.object({
   classify: classifyStepOutputSchema,

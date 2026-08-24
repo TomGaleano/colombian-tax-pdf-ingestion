@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { inArray } from 'drizzle-orm';
 import { resetTestDatabase } from '../helpers/reset-db.js';
-import { closeAppDb } from '../../src/infrastructure/database/app-db.js';
+import { closeAppDb, createAppDb } from '../../src/infrastructure/database/app-db.js';
+import { ingestionRuns } from '../../src/infrastructure/database/schema/index.js';
 import { mastra } from '../../src/mastra/index.js';
 import {
   listTaxTablesRoute,
@@ -98,7 +100,12 @@ async function ingestAndWait(documentReference: string): Promise<{ ingestionId: 
   return { ingestionId: created.ingestionId, finalStatus };
 }
 
-async function fetchIngestion(id: string): Promise<{ status: string; counts: { records: number; accepted: number }; selectedRoute: string | null }> {
+async function fetchIngestion(id: string): Promise<{
+  status: string;
+  counts: { records: number; accepted: number };
+  selectedRoute: string | null;
+  document: { id: string; filename: string; sha256: string; pageCount: number } | null;
+}> {
   const { c, responses } = stubContext({
     params: { ingestionId: id },
     headers: { 'x-api-key': process.env.INGESTION_API_KEY! },
@@ -118,7 +125,7 @@ describe.sequential('custom API routes', () => {
     await closeAppDb();
   });
 
-  it('GET /health is public and reports database connectivity', async () => {
+  it('GET /v1/health is public and reports database connectivity', async () => {
     const healthModule = await import('../../src/mastra/routes/health.route.js');
     const { c, responses } = stubContext({});
     const response = await invoke(healthModule.healthRoute, c);
@@ -251,4 +258,92 @@ describe.sequential('custom API routes', () => {
     expect(status.counts.accepted).toBe(0);
     expect(status.selectedRoute).toBe('vision_llm');
   }, 45_000);
+
+  it('GET /v1/ingestions/:id links the ingested document (document_id populated)', async () => {
+    const { ingestionId } = await ingestAndWait('fixture://01-native-clean.pdf');
+    const status = await fetchIngestion(ingestionId);
+    // Regression: ingestion_runs.document_id used to stay null forever.
+    expect(status.document).not.toBeNull();
+    expect(status.document!.filename).toBe('01-native-clean.pdf');
+    expect(status.document!.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(status.document!.pageCount).toBeGreaterThan(0);
+  }, 45_000);
+
+  it('POST /v1/ingestions honors the Idempotency-Key header on retries', async () => {
+    const key = `idem-${crypto.randomUUID()}`;
+    const headers = {
+      'x-api-key': process.env.INGESTION_API_KEY!,
+      'idempotency-key': key,
+    };
+
+    const first = stubContext({
+      method: 'POST',
+      body: { documentReference: 'fixture://01-native-clean.pdf' },
+      headers,
+    });
+    const firstResponse = await invoke(createIngestionRoute, first.c);
+    expect(firstResponse.status).toBe(202);
+    const created = first.responses[0]!.body as { ingestionId: string; reused?: boolean };
+    expect(created.reused).toBeFalsy();
+
+    // Network-style retry with the same key returns the original run.
+    const retry = stubContext({
+      method: 'POST',
+      body: { documentReference: 'fixture://01-native-clean.pdf' },
+      headers,
+    });
+    const retryResponse = await invoke(createIngestionRoute, retry.c);
+    expect(retryResponse.status).toBe(202);
+    const replayed = retry.responses[0]!.body as { ingestionId: string; reused: boolean };
+    expect(replayed.reused).toBe(true);
+    expect(replayed.ingestionId).toBe(created.ingestionId);
+
+    // A different key starts a different run.
+    const otherKey = stubContext({
+      method: 'POST',
+      body: { documentReference: 'fixture://01-native-clean.pdf' },
+      headers: {
+        'x-api-key': process.env.INGESTION_API_KEY!,
+        'idempotency-key': `idem-${crypto.randomUUID()}`,
+      },
+    });
+    const otherResponse = await invoke(createIngestionRoute, otherKey.c);
+    expect(otherResponse.status).toBe(202);
+    const other = otherKey.responses[0]!.body as { ingestionId: string };
+    expect(other.ingestionId).not.toBe(created.ingestionId);
+  });
+
+  it('POST /v1/ingestions returns 429 when the durable queue is at capacity', async () => {
+    const db = createAppDb();
+    const filler = await db
+      .insert(ingestionRuns)
+      .values([{ status: 'running' }, { status: 'queued' }])
+      .returning({ id: ingestionRuns.id });
+    try {
+      const { c } = stubContext({
+        method: 'POST',
+        body: { documentReference: 'fixture://01-native-clean.pdf' },
+        headers: { 'x-api-key': process.env.INGESTION_API_KEY! },
+      });
+      const response = await invoke(createIngestionRoute, c);
+      expect(response.status).toBe(429);
+    } finally {
+      await db
+        .delete(ingestionRuns)
+        .where(inArray(ingestionRuns.id, filler.map(f => f.id)));
+    }
+  });
+
+  it('POST /v1/ingestions rejects malformed Idempotency-Key headers with 400', async () => {
+    const { c } = stubContext({
+      method: 'POST',
+      body: { documentReference: 'fixture://01-native-clean.pdf' },
+      headers: {
+        'x-api-key': process.env.INGESTION_API_KEY!,
+        'idempotency-key': 'bad key with spaces!',
+      },
+    });
+    const response = await invoke(createIngestionRoute, c);
+    expect(response.status).toBe(400);
+  });
 });

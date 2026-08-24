@@ -1,61 +1,22 @@
 import { createStep } from '@mastra/core/workflows';
-import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { classifyRoute } from '../../../domain/services/route-classifier.service.js';
 import type { DocumentProfile } from '../../../domain/schemas/tax-record.schema.js';
 import { createAppDb } from '../../../infrastructure/database/app-db.js';
 import { sourceDocuments } from '../../../infrastructure/database/schema/index.js';
-
-export const classifyRouteStepInput = z.object({
-  ingestionRunId: z.string().uuid(),
-  documentReference: z.string(),
-  document: z.object({
-    id: z.string().uuid(),
-    filename: z.string(),
-    sha256: z.string().length(64),
-    storageReference: z.string(),
-    pageCount: z.number().int(),
-    fileSizeBytes: z.number().int(),
-  }),
-  profile: z.object({
-    hasTextLayer: z.boolean(),
-    extractedTextChars: z.number().int(),
-    textCharsPerPage: z.array(z.number().int()),
-    printableTextRatio: z.number(),
-    tableCandidates: z.number().int(),
-    nativeParseConfidence: z.number(),
-    requiresOcr: z.boolean(),
-    errors: z.array(z.string()),
-    pages: z.array(
-      z.array(
-        z.object({
-          x: z.number(),
-          y: z.number(),
-          width: z.number(),
-          height: z.number(),
-          text: z.string(),
-        }),
-      ),
-    ),
-  }),
-});
+import { classifyStepOutputSchema } from '../schemas.js';
 
 /**
  * Step 2 - Classify route.
  * Deterministic decision from stored signals; records thresholds and rationale
- * so the choice is explainable after the fact.
+ * so the choice is explainable after the fact. Only derived signals (no raw
+ * positioned items) travel through this step: extraction steps re-read the
+ * positioned items from the profile step result.
  */
 export const classifyRouteStep = createStep({
   id: 'classify-route',
-  inputSchema: classifyRouteStepInput,
-  outputSchema: classifyRouteStepInput.extend({
-    decision: z.object({
-      route: z.enum(['native', 'text_llm', 'vision_llm', 'manual_review']),
-      confidence: z.number(),
-      thresholds: z.record(z.string(), z.number()),
-      reasons: z.array(z.string()),
-    }),
-  }),
+  inputSchema: classifyStepOutputSchema.omit({ decision: true }),
+  outputSchema: classifyStepOutputSchema,
   execute: async ({ inputData }) => {
     const profile: DocumentProfile = {
       documentId: inputData.document.id,

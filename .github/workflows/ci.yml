@@ -62,10 +62,60 @@ jobs:
       - name: Golden replay tests (mocked, no credentials)
         run: pnpm test:golden
 
+  # Real drift gate: boots the Mastra server against the CI database and
+  # compares the served OpenAPI document with the committed contract.
   openapi-drift:
     runs-on: ubuntu-latest
     needs: test
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tax
+          POSTGRES_PASSWORD: tax
+          POSTGRES_DB: colombian_tax
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U tax -d colombian_tax"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      APP_DATABASE_URL: postgresql://tax:tax@localhost:54329/colombian_tax
+      MASTRA_DATABASE_URL: postgresql://tax:tax@localhost:54329/colombian_tax
+      INGESTION_API_KEY: ci-ingestion-key-0123456789
+
     steps:
       - uses: actions/checkout@v4
-      - name: Note
-        run: echo "OpenAPI drift check runs against a live server in the deploy pipeline (pnpm openapi:export -- --check)."
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Start Mastra server
+        run: |
+          pnpm exec mastra dev > /tmp/mastra-dev.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:4111/health > /dev/null; then
+              echo "server is up"; break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:4111/health > /dev/null || { cat /tmp/mastra-dev.log; exit 1; }
+
+      - name: Check OpenAPI drift
+        run: pnpm openapi:export -- --check
+
+      - name: Stop server
+        if: always()
+        run: pkill -f "mastra dev" || true

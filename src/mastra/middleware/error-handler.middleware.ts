@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import { ZodError } from 'zod';
 import { getEnv } from '../../config/env.js';
 
@@ -19,6 +20,28 @@ interface ErrorBoundaryContext {
 }
 
 /**
+ * Zod issue normalization shared by every error path so response shapes never
+ * vary between validation layers (Zod-mapped vs raw issues).
+ */
+function mapZodIssues(issues: ZodError['issues']): Array<{ path: string; message: string }> {
+  return issues.map(issue => ({ path: issue.path.join('.'), message: issue.message }));
+}
+
+function validationErrorResponse(error: unknown): Response | null {
+  if (error instanceof ApiValidationError) {
+    return null; // handled by caller with its own status
+  }
+  if (error instanceof ZodError) {
+    const response = Response.json(
+      { error: 'Invalid request', details: mapZodIssues(error.issues) },
+      { status: 400 },
+    );
+    return response;
+  }
+  return null;
+}
+
+/**
  * Global error boundary for custom API routes. Normalizes validation errors to
  * 400 and everything else to 500 without leaking internals.
  */
@@ -32,9 +55,8 @@ export const errorHandlerMiddleware = async (
     if (error instanceof ApiValidationError) {
       return c.json({ error: error.message, details: error.details ?? undefined }, error.status);
     }
-    if (error instanceof ZodError) {
-      return c.json({ error: 'Invalid request', details: error.issues }, 400);
-    }
+    const zodResponse = validationErrorResponse(error);
+    if (zodResponse) return zodResponse;
     const requestId = c.get('requestId') as string | undefined;
     console.error('[api] unhandled route error', {
       requestId,
@@ -65,7 +87,7 @@ export function withErrorBoundary<C>(
         );
       }
       if (error instanceof ZodError) {
-        return jsonContext.json({ error: 'Invalid request', details: error.issues }, 400);
+        return jsonContext.json({ error: 'Invalid request', details: mapZodIssues(error.issues) }, 400);
       }
       console.error('[api] unhandled route error', {
         path: jsonContext.req?.path,
@@ -76,11 +98,26 @@ export function withErrorBoundary<C>(
   };
 }
 
-/** Shared helper for API-key protected routes. */
+/**
+ * Constant-time string comparison so timing side-channels cannot be used to
+ * probe the API key character by character.
+ */
+export function timingSafeStringEquals(candidate: string, expected: string): boolean {
+  const candidateBuf = Buffer.from(candidate);
+  const expectedBuf = Buffer.from(expected);
+  const maxLength = Math.max(candidateBuf.length, expectedBuf.length);
+  const left = Buffer.alloc(maxLength);
+  const right = Buffer.alloc(maxLength);
+  candidateBuf.copy(left);
+  expectedBuf.copy(right);
+  return timingSafeEqual(left, right) && candidateBuf.length === expectedBuf.length;
+}
+
+/** Shared helper for API-key protected routes (timing-safe comparison). */
 export function assertValidApiKey(headerValue: string | undefined): void {
   const env = getEnv();
   const provided = headerValue?.trim();
-  if (!provided || provided !== env.INGESTION_API_KEY) {
+  if (!provided || !timingSafeStringEquals(provided, env.INGESTION_API_KEY)) {
     throw new ApiValidationError('Missing or invalid X-API-Key header', 401);
   }
 }

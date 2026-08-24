@@ -118,6 +118,7 @@ const listTaxTableBracketsRouteRaw = registerApiRoute('/v1/tax-tables/:tableId/b
       data: brackets.map(b => ({
         id: b.id,
         rangeOrder: b.rangeOrder,
+        filingStatus: b.filingStatus,
         incomeLowerUvt: b.incomeLowerUvt === null ? null : Number(b.incomeLowerUvt),
         incomeUpperUvt: b.incomeUpperUvt === null ? null : Number(b.incomeUpperUvt),
         incomeLowerCop: b.incomeLowerCop === null ? null : Number(b.incomeLowerCop),
@@ -132,7 +133,6 @@ const listTaxTableBracketsRouteRaw = registerApiRoute('/v1/tax-tables/:tableId/b
           evidence: b.sourceEvidence,
         },
       })),
-      pagination: { page: 1, pageSize: brackets.length, total: brackets.length },
     });
   },
 });

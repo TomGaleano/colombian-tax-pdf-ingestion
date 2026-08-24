@@ -151,6 +151,7 @@ export function mapTaxTableDetail(
     brackets: brackets.map(b => ({
       id: b.id,
       rangeOrder: b.rangeOrder,
+      filingStatus: b.filingStatus,
       incomeLowerUvt: b.incomeLowerUvt === null ? null : Number(b.incomeLowerUvt),
       incomeUpperUvt: b.incomeUpperUvt === null ? null : Number(b.incomeUpperUvt),
       incomeLowerCop: b.incomeLowerCop === null ? null : Number(b.incomeLowerCop),

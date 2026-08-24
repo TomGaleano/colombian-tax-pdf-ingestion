@@ -1,0 +1,4 @@
+ALTER TABLE "app"."ingestion_runs" ADD COLUMN "idempotency_key" text;--> statement-breakpoint
+ALTER TABLE "app"."tax_brackets" ADD COLUMN "filing_status" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "ingestion_runs_idempotency_key_unique" ON "app"."ingestion_runs" USING btree ("idempotency_key");--> statement-breakpoint
+ALTER TABLE "app"."tax_brackets" ADD CONSTRAINT "tax_brackets_cop_bounds_non_negative" CHECK (("app"."tax_brackets"."income_lower_cop" is null or "app"."tax_brackets"."income_lower_cop" >= 0) and ("app"."tax_brackets"."income_upper_cop" is null or "app"."tax_brackets"."income_upper_cop" >= 0));

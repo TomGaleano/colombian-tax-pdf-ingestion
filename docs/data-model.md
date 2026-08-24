@@ -24,8 +24,9 @@ erDiagram
 
     ingestion_runs {
         uuid id PK
-        uuid document_id FK
+        uuid document_id FK "set by profile-pdf once the document row exists"
         text mastra_trace_id "workflow runId -> Mastra trace"
+        text idempotency_key "unique; client retries with the same key reuse the run"
         text status "queued|running|succeeded|partial|failed|manual_review"
         text selected_route
         numeric route_confidence
@@ -63,9 +64,10 @@ erDiagram
         uuid id PK
         uuid tax_table_id FK
         int range_order
+        text filing_status "declarante variant when the source declares one"
         numeric income_lower_uvt
         numeric income_upper_uvt "NULL = open ended (en adelante)"
-        numeric income_lower_cop
+        numeric income_lower_cop "CHECK >= 0 alongside the UVT columns"
         numeric income_upper_cop
         numeric marginal_rate "decimal: 19% stored as 0.19"
         numeric base_deduction_uvt
@@ -93,18 +95,19 @@ erDiagram
     }
 ```
 
-All tables live in the PostgreSQL schema `app` (ADR 0006). DB-level CHECKs mirror core invariants (status enum, filer type, non-negative bounds, rate range); ordering/overlap/provenance are enforced by the domain validator before any write.
+All tables live in the PostgreSQL schema `app` (ADR 0006). DB-level CHECKs mirror core invariants (status enum, filer type, non-negative UVT **and COP** bounds, rate range); ordering/contiguity/overlap/provenance/COP×UVT consistency are enforced by the domain validator before any write.
 
 ## Colombian tax-model rationale
 
 - **UVT-first**: primary legal thresholds are UVT values; `tax_tables.uvt_value_cop` records the annual conversion factor actually used (2025 = COP 46.096, Decreto 0163 de 2024) so derived COP figures are reproducible. The normalizer performs this derivation: when a source row states UVT bounds but omits COP, `income_lower_cop`/`income_upper_cop` (and `min_base_cop`) are computed as `UVT × uvt_value_cop` and persisted alongside.
-- **Effective dating & supersession**: re-ingesting a document creates a new version of each `(document_id, source_key)` and marks prior actives inactive with `superseded_by` + closed `effective_to`, preserving history for audit.
-- **Separation of concerns**: annual individual-income ladders (`renta_personas_naturales`), salary withholding (`retencion_salarios`), concept-based monthly withholding (`retencion_por_concepto`) and occasional-gains (`ganancias_ocasionales`) are distinct `table_type`s. Validation applies progressive-ladder rules (ordering, no overlap, open-ended only last) only to genuine ladders; flat-rate concept tables validate bounds/rates instead.
+- **Effective dating & supersession**: re-ingesting a document creates a new version of each `(document_id, source_key)` and marks prior actives inactive with `superseded_by` + closed `effective_to`, preserving history for audit. The replace transaction also deactivates any active row whose `source_key` the run no longer produces, so a re-labeled tax year cannot orphan stale active versions; the transaction locks the document's active rows (`FOR UPDATE`) and retries on residual unique-index collisions so concurrent ingests of one document serialize.
+- **Separation of concerns**: annual individual-income ladders (`renta_personas_naturales`), salary withholding (`retencion_salarios`), concept-based monthly withholding (`retencion_por_concepto`) and occasional-gains (`ganancias_ocasionales`) are distinct `table_type`s. Validation applies progressive-ladder rules (ordering, contiguity, no overlap, open-ended only last, mandatory rates) only to genuine ladders — chaining on the UVT column when present, otherwise on COP so COP-only ladders are covered too; flat-rate concept tables validate bounds/rates instead.
 - **Provenance**: `source_page`, `source_row`, `source_evidence` (verbatim), `raw_text` on every row; document-level SHA-256 ties everything to immutable input.
-- **Numeric conventions**: money as `numeric(16,2)`/`(14,2)`, rates as decimals `numeric(8,6)` (`19%` → `0.190000`), open upper bounds as SQL NULL.
+- **Numeric conventions**: money as `numeric(16,2)`/`(14,2)`, rates as decimals `numeric(8,6)` (`19%` → `0.190000`), open upper bounds as SQL NULL. Ambiguous separator strings ("95.123", "0.175", "1,2,3") are rejected by normalization instead of being coerced into plausible-but-wrong numbers.
 
 ## Idempotency contract
 
 - `source_documents.sha256` unique → same bytes map to one logical document (row is updated in place).
 - Partial unique index `(document_id, source_key) WHERE is_active = 1` → at most one live version per table identity.
 - Persist step runs supersede-then-insert inside one transaction; readers only ever see complete versions.
+- Optional `Idempotency-Key` on POST /v1/ingestions is unique across runs: network retries return the original run instead of starting duplicate pipelines.

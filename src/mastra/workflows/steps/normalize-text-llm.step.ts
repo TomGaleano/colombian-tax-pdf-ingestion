@@ -8,13 +8,21 @@ import { isPublishableProposal } from '../../../domain/services/tax-validation.s
  * Native text extraction followed by a low-cost structured-output model that
  * emits strict JSON proposals with per-row evidence. One bounded retry is
  * spent when the deterministic pre-check cannot accept the first proposal.
+ *
+ * The source text is assembled from the profile step's positioned items
+ * (single cheap text call; vision pages, the expensive path, are extracted
+ * per-page in parallel — see extract-vision-llm.step).
  */
 export const normalizeTextLlmStep = createStep({
   id: 'normalize-text-llm',
   inputSchema: classifyStepOutputSchema,
   outputSchema: extractionOutcomeSchema,
-  execute: async ({ inputData }) => {
-    const sourceText = inputData.profile.pages
+  retries: 1,
+  execute: async ({ getStepResult }) => {
+    const profileResult = getStepResult<{
+      profile: { pages: Array<Array<{ text: string }>> };
+    }>('profile-pdf');
+    const sourceText = profileResult.profile.pages
       .map((items, index) =>
         `<page number="${index + 1}">\n${items.map(i => i.text).join(' ')}\n</page>`,
       )

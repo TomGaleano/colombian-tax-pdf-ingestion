@@ -1,4 +1,4 @@
-import type { ExtractionResult, NormalizedTable } from '../schemas/tax-record.schema';
+import type { ExtractionResult, NormalizedBracket, NormalizedTable } from '../schemas/tax-record.schema';
 import { ROUTE_THRESHOLDS } from '../constants/taxonomy';
 import { normalizeExtractionResults } from './record-normalizer.service';
 
@@ -25,6 +25,7 @@ export interface ValidationReport {
 }
 
 const RATE_MAX_ERROR = 'rate must be between 0 and 1';
+const OPEN_ENDED_ERROR = 'open-ended upper bound is only allowed on the last bracket';
 
 /**
  * Table types that form a continuous progressive ladder of income ranges.
@@ -35,6 +36,110 @@ const PROGRESSIVE_LADDER_TYPES: ReadonlySet<string> = new Set([
   'renta_personas_naturales',
   'retencion_salarios',
 ]);
+
+/** Rounding tolerance for COP x UVT consistency (derived vs declared COP). */
+const CONSISTENCY_TOLERANCE = (derived: number): number => Math.max(0.02, Math.abs(derived) * 1e-5);
+
+function parseBound(value: string | null): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function checkBoundPair(
+  table: NormalizedTable,
+  bracket: NormalizedBracket,
+  lower: number | null,
+  upper: number | null,
+  columnLabel: string,
+  errors: ValidationIssue[],
+): void {
+  if (lower !== null && !(lower >= 0)) {
+    errors.push({
+      tableKey: table.sourceKey,
+      severity: 'error',
+      field: `bracket[${bracket.rangeOrder}]`,
+      message: `${columnLabel} lower bound must be non-negative`,
+    });
+  }
+  if (upper !== null && !(upper >= 0)) {
+    errors.push({
+      tableKey: table.sourceKey,
+      severity: 'error',
+      field: `bracket[${bracket.rangeOrder}]`,
+      message: `${columnLabel} upper bound must be non-negative`,
+    });
+  }
+  if (lower !== null && upper !== null && lower > upper) {
+    errors.push({
+      tableKey: table.sourceKey,
+      severity: 'error',
+      field: `bracket[${bracket.rangeOrder}]`,
+      message: `${columnLabel} lower bound ${lower} exceeds upper bound ${upper}`,
+    });
+  }
+}
+
+/** COP column must match the declared UVT value when both are present. */
+function checkCopUvtConsistency(
+  table: NormalizedTable,
+  bracket: NormalizedBracket,
+  uvt: number | null,
+  cop: number | null,
+  uvtValueCop: number | null,
+  suffix: string,
+  errors: ValidationIssue[],
+): void {
+  if (uvt === null || cop === null || uvtValueCop === null) return;
+  const derived = Math.round(uvt * uvtValueCop * 100) / 100;
+  // Derived values are rounded to 2dp; anything outside the rounding-tolerance
+  // band is a genuine mismatch between declared COP and declared UVT.
+  if (Math.abs(derived - cop) > CONSISTENCY_TOLERANCE(derived)) {
+    errors.push({
+      tableKey: table.sourceKey,
+      severity: 'error',
+      field: `bracket[${bracket.rangeOrder}]`,
+      message: `${suffix} COP ${cop} inconsistent with ${uvt} UVT at UVT value ${uvtValueCop} (expected ${derived})`,
+    });
+  }
+}
+
+function checkSingleBracket(
+  table: NormalizedTable,
+  bracket: NormalizedBracket,
+  errors: ValidationIssue[],
+): void {
+  const where = `bracket[${bracket.rangeOrder}]`;
+
+  if (bracket.sourceEvidence.trim().length === 0 || !Number.isInteger(bracket.sourcePage)) {
+    errors.push({
+      tableKey: table.sourceKey,
+      severity: 'error',
+      field: `${where}.sourceEvidence`,
+      message: 'provenance (sourcePage + sourceEvidence) is required for every record',
+    });
+  }
+
+  // Bounds are validated on BOTH the UVT and the COP column: COP-only tables
+  // (declared amounts without UVT figures) receive exactly the same protection.
+  const lowerUvt = parseBound(bracket.incomeLowerUvt);
+  const upperUvt = parseBound(bracket.incomeUpperUvt);
+  const lowerCop = parseBound(bracket.incomeLowerCop);
+  const upperCop = parseBound(bracket.incomeUpperCop);
+
+  checkBoundPair(table, bracket, lowerUvt, upperUvt, 'UVT', errors);
+  checkBoundPair(table, bracket, lowerCop, upperCop, 'COP', errors);
+
+  if (bracket.marginalRate !== null) {
+    const rate = Number(bracket.marginalRate);
+    if (!(rate >= 0 && rate <= 1)) {
+      errors.push({ tableKey: table.sourceKey, severity: 'error', field: `${where}.marginalRate`, message: RATE_MAX_ERROR });
+    }
+  }
+
+  // Declared COP must be derivable from declared UVT when both are present.
+  const uvtValueCop = parseBound(table.metadata.uvtValueCop) ?? null;
+  checkCopUvtConsistency(table, bracket, lowerUvt, lowerCop, uvtValueCop, 'lower', errors);
+  checkCopUvtConsistency(table, bracket, upperUvt, upperCop, uvtValueCop, 'upper', errors);
+}
 
 function checkBracketStructure(table: NormalizedTable, errors: ValidationIssue[]): void {
   const key = table.sourceKey;
@@ -53,67 +158,55 @@ function checkBracketStructure(table: NormalizedTable, errors: ValidationIssue[]
   const sorted = [...table.brackets].sort((a, b) => a.rangeOrder - b.rangeOrder);
 
   sorted.forEach((bracket, index) => {
-    const where = `bracket[${bracket.rangeOrder}]`;
+    checkSingleBracket(table, bracket, errors);
 
-    if (bracket.sourceEvidence.trim().length === 0 || !Number.isInteger(bracket.sourcePage)) {
-      errors.push({
-        tableKey: key,
-        severity: 'error',
-        field: `${where}.sourceEvidence`,
-        message: 'provenance (sourcePage + sourceEvidence) is required for every record',
-      });
-    }
+    const upperUvt = parseBound(bracket.incomeUpperUvt);
+    const lowerUvt = parseBound(bracket.incomeLowerUvt);
+    const upperCop = parseBound(bracket.incomeUpperCop);
+    const lowerCop = parseBound(bracket.incomeLowerCop);
 
-    const lower = bracket.incomeLowerUvt ? Number(bracket.incomeLowerUvt) : null;
-    const upper = bracket.incomeUpperUvt ? Number(bracket.incomeUpperUvt) : null;
-
-    if (lower !== null && lower < 0) {
-      errors.push({ tableKey: key, severity: 'error', field: where, message: 'lower bound must be non-negative' });
-    }
-    if (upper !== null && lower !== null && lower > upper) {
-      errors.push({
-        tableKey: key,
-        severity: 'error',
-        field: where,
-        message: `lower bound ${lower} exceeds upper bound ${upper}`,
-      });
-    }
     // An open-ended bracket is only valid as the final bracket of a ladder.
-    if (isLadder && upper === null && index < sorted.length - 1) {
+    if (isLadder && upperUvt === null && upperCop === null && index < sorted.length - 1) {
+      errors.push({ tableKey: key, severity: 'error', field: `bracket[${bracket.rangeOrder}]`, message: OPEN_ENDED_ERROR });
+    }
+
+    // Ladder requirements: contiguous ranges, no overlap, complete rates.
+    if (!isLadder) return;
+    if (bracket.marginalRate === null) {
       errors.push({
         tableKey: key,
         severity: 'error',
-        field: where,
-        message: 'open-ended upper bound is only allowed on the last bracket',
+        field: `bracket[${bracket.rangeOrder}].marginalRate`,
+        message: 'ladder bracket must carry a marginal rate',
       });
     }
 
-    if (bracket.marginalRate !== null) {
-      const rate = Number(bracket.marginalRate);
-      if (!(rate >= 0 && rate <= 1)) {
-        errors.push({ tableKey: key, severity: 'error', field: `${where}.marginalRate`, message: RATE_MAX_ERROR });
-      }
-    }
-
-    // Overlap with previous bracket applies to progressive ladders only.
-    if (!isLadder) return;
     const prev = index > 0 ? sorted[index - 1] : undefined;
-    if (prev) {
-      const prevUpper = prev.incomeUpperUvt ? Number(prev.incomeUpperUvt) : null;
-      if (prevUpper !== null && lower !== null && lower < prevUpper) {
+    if (!prev) return;
+    const prevUpperUvt = parseBound(prev.incomeUpperUvt);
+    const prevUpperCop = parseBound(prev.incomeUpperCop);
+
+    // Ladders chain on UVT when available, otherwise on COP (COP-only tables
+    // must still be contiguous and non-overlapping).
+    const usesUvt = prevUpperUvt !== null || lowerUvt !== null;
+    const prevUpper = usesUvt ? prevUpperUvt : prevUpperCop;
+    const currentLower = usesUvt ? lowerUvt : lowerCop;
+    if (prevUpper !== null && currentLower !== null) {
+      if (Math.abs(prevUpper - currentLower) > 1e-9) {
         errors.push({
           tableKey: key,
           severity: 'error',
-          field: where,
-          message: `overlaps previous bracket (lower ${lower} < previous upper ${prevUpper})`,
+          field: `bracket[${bracket.rangeOrder}]`,
+          message: `ladder not contiguous: previous upper ${prevUpper} != current lower ${currentLower}`,
         });
       }
     }
   });
 
-  // COP/UVT consistency requires a declared UVT value.
+  // COP values require a declared UVT value to be reproducible.
   const hasCop = table.brackets.some(b => b.incomeLowerCop !== null || b.incomeUpperCop !== null);
-  if (hasCop && table.metadata.uvtValueCop === null) {
+  const hasConceptCop = table.concepts.some(c => c.minBaseCop !== null);
+  if ((hasCop || hasConceptCop) && table.metadata.uvtValueCop === null) {
     errors.push({
       tableKey: key,
       severity: 'error',
@@ -125,6 +218,7 @@ function checkBracketStructure(table: NormalizedTable, errors: ValidationIssue[]
 
 function checkConcepts(table: NormalizedTable, errors: ValidationIssue[], warnings: ValidationIssue[]): void {
   const seen = new Set<string>();
+  const uvtValueCop = parseBound(table.metadata.uvtValueCop) ?? null;
   for (const concept of table.concepts) {
     const identity = `${concept.conceptName.toLowerCase()}|${concept.filerType ?? 'any'}`;
     if (seen.has(identity)) {
@@ -155,6 +249,26 @@ function checkConcepts(table: NormalizedTable, errors: ValidationIssue[], warnin
         field: `${concept.conceptName}.minBaseUvt`,
         message: 'minimum base must be non-negative',
       });
+    }
+    if (concept.minBaseCop !== null && Number(concept.minBaseCop) < 0) {
+      errors.push({
+        tableKey: table.sourceKey,
+        severity: 'error',
+        field: `${concept.conceptName}.minBaseCop`,
+        message: 'minimum base must be non-negative',
+      });
+    }
+    // Declared COP must be reproducible from UVT when both are present.
+    if (concept.minBaseUvt !== null && concept.minBaseCop !== null && uvtValueCop !== null) {
+      const derived = Math.round(Number(concept.minBaseUvt) * uvtValueCop * 100) / 100;
+      if (Math.abs(derived - Number(concept.minBaseCop)) > CONSISTENCY_TOLERANCE(derived)) {
+        errors.push({
+          tableKey: table.sourceKey,
+          severity: 'error',
+          field: `${concept.conceptName}.minBaseCop`,
+          message: `minimum base COP ${concept.minBaseCop} inconsistent with ${concept.minBaseUvt} UVT at UVT value ${uvtValueCop} (expected ${derived})`,
+        });
+      }
     }
     if (!concept.sourceEvidence.trim()) {
       errors.push({

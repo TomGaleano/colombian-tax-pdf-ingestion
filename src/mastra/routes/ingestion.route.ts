@@ -1,15 +1,19 @@
 import { z } from 'zod';
 import { registerApiRoute } from '@mastra/core/server';
+import { getEnv } from '../../config/env.js';
 import { createAppDb } from '../../infrastructure/database/app-db.js';
 import {
   attachMastraRunId,
+  countActiveIngestionRuns,
   createIngestionRun,
+  findIngestionRunByIdempotencyKey,
   finalizeIngestionRun,
   getIngestionRunWithDocument,
 } from '../../infrastructure/database/repositories/ingestion-run.repository.js';
 import { wrapApiRoute } from '../middleware/error-handler.middleware.js';
 import { ApiValidationError, assertValidApiKey } from '../middleware/error-handler.middleware.js';
 import { parseJsonBody, parseParams } from './route-helpers.js';
+import { assertQueueHasCapacity, assertWithinRateLimit } from '../ingestion-limits.js';
 
 const ingestBodySchema = z.object({
   documentReference: z
@@ -21,11 +25,25 @@ const ingestBodySchema = z.object({
     ),
 });
 
+const idempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8)
+  .max(128)
+  .regex(/^[A-Za-z0-9._-]+$/, 'Key must be URL-safe (A-Za-z0-9 . _ -)');
+
 const ingestionIdParam = z.object({ ingestionId: z.uuid() });
 
 /**
  * POST /v1/ingestions - API-key protected. Creates a durable ingestion run and
  * kicks off the Mastra workflow in the background; responds 202 immediately.
+ *
+ * Admission: a per-key sliding window (default 60/min) and a global in-process
+ * concurrency slot (default 2, see ADR 0002/0008) reject overloads with 429.
+ *
+ * Idempotency: sending `Idempotency-Key: <key>` binds the run to the key, so a
+ * network-retried POST returns the original run instead of duplicating
+ * expensive LLM work.
  */
 const createIngestionRouteRaw = registerApiRoute('/v1/ingestions', {
   method: 'POST',
@@ -33,20 +51,77 @@ const createIngestionRouteRaw = registerApiRoute('/v1/ingestions', {
   openapi: {
     summary: 'Start ingesting a tax-table PDF',
     description:
-      'Queues asynchronous extraction of the referenced document. Requires the X-API-Key header.',
+      'Queues asynchronous extraction of the referenced document. Requires the X-API-Key header. ' +
+      'Send an optional Idempotency-Key header to make retries safe.',
     tags: ['Ingestions'],
+    parameters: [
+      { name: 'Idempotency-Key', in: 'header', schema: { type: 'string' }, required: false },
+      { name: 'X-API-Key', in: 'header', schema: { type: 'string' }, required: true },
+    ],
     responses: {
       202: { description: 'Ingestion accepted and queued' },
       400: { description: 'Invalid request body' },
       401: { description: 'Missing or invalid API key' },
+      429: { description: 'Rate limit exceeded or ingestion concurrency cap reached' },
     },
   },
   handler: async c => {
     assertValidApiKey(c.req.header('x-api-key'));
 
     const body = await parseJsonBody(c, ingestBodySchema);
+    const idempotencyHeader = c.req.header('idempotency-key');
+    let idempotencyKey: string | null = null;
+    if (idempotencyHeader !== undefined && idempotencyHeader !== null && idempotencyHeader.length > 0) {
+      const parsed = idempotencyKeySchema.safeParse(idempotencyHeader);
+      if (!parsed.success) {
+        throw new ApiValidationError(
+          'Invalid Idempotency-Key header',
+          400,
+          parsed.error.issues.map(i => ({ path: i.path.join('.'), message: i.message })),
+        );
+      }
+      idempotencyKey = parsed.data;
+    }
+
     const db = createAppDb();
-    const run = await createIngestionRun(db, null);
+
+    // Idempotent replay: the original run's id is returned, no new work starts.
+    if (idempotencyKey) {
+      const existing = await findIngestionRunByIdempotencyKey(db, idempotencyKey);
+      if (existing) {
+        return c.json(
+          {
+            ingestionId: existing.id,
+            status: existing.status === 'queued' ? 'accepted' : existing.status,
+            reused: true,
+          },
+          202,
+        );
+      }
+    }
+
+    // Admission control: per-key request budget first (cheap, in-memory),
+    // then the durable queue-depth cap. Idempotent replays above bypass both.
+    assertWithinRateLimit(c.req.header('x-api-key') ?? '');
+    assertQueueHasCapacity(await countActiveIngestionRuns(db), getEnv().INGESTION_CONCURRENCY);
+
+    let run;
+    try {
+      run = await createIngestionRun(db, { idempotencyKey });
+    } catch (error) {
+      // Lost the insert race: another process/service instance created the
+      // same idempotency key first. Return that run instead.
+      if (idempotencyKey) {
+        const raced = await findIngestionRunByIdempotencyKey(db, idempotencyKey);
+        if (raced) {
+          return c.json(
+            { ingestionId: raced.id, status: raced.status === 'queued' ? 'accepted' : raced.status, reused: true },
+            202,
+          );
+        }
+      }
+      throw error;
+    }
 
     try {
       const mastra = c.get('mastra');
@@ -54,23 +129,15 @@ const createIngestionRouteRaw = registerApiRoute('/v1/ingestions', {
       const workflowRun = await workflow.createRun();
       await attachMastraRunId(db, run.id, workflowRun.runId);
 
-      // Fire-and-forget: the durable ingestion_runs row tracks progress, so
-      // the HTTP response must not wait for the full pipeline.
-      void workflowRun
-        .start({
-          inputData: {
-            ingestionRunId: run.id,
-            documentReference: body.documentReference,
-          },
-        })
-        .catch(async error => {
-          console.error('[api] ingestion workflow crashed', { ingestionRunId: run.id, error });
-          await finalizeIngestionRun(db, run.id, {
-            status: 'failed',
-            failureReason:
-              error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
-          });
-        });
+      // Fire-and-forget via the API designed for this: startAsync returns
+      // immediately with the runId while the workflow executes in the
+      // background (internal catch, no unhandled rejection).
+      await workflowRun.startAsync({
+        inputData: {
+          ingestionRunId: run.id,
+          documentReference: body.documentReference,
+        },
+      });
     } catch (error) {
       await finalizeIngestionRun(db, run.id, {
         status: 'failed',
@@ -84,7 +151,6 @@ const createIngestionRouteRaw = registerApiRoute('/v1/ingestions', {
 });
 
 export const createIngestionRoute = wrapApiRoute(createIngestionRouteRaw);
-
 
 /**
  * GET /v1/ingestions/:ingestionId - API-key protected run status with safe
@@ -145,4 +211,3 @@ const getIngestionRouteRaw = registerApiRoute('/v1/ingestions/:ingestionId', {
 });
 
 export const getIngestionRoute = wrapApiRoute(getIngestionRouteRaw);
-

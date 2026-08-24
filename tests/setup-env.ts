@@ -35,3 +35,5 @@ process.env.TEST_DATABASE_URL ??= 'postgresql://tax:tax@localhost:54329/colombia
 process.env.APP_DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.MASTRA_DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.INGESTION_API_KEY ??= 'dev-local-ingestion-key';
+// Tests are local-only; the public dev key is acceptable here by explicit opt-in.
+process.env.ALLOW_DEV_INGESTION_KEY = 'true';

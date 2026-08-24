@@ -220,6 +220,7 @@ export async function loadPersistedTable(db: AppDatabase, filename: string): Pro
       },
       brackets: brackets.map(b => ({
         rangeOrder: b.rangeOrder,
+        filingStatus: b.filingStatus,
         incomeLowerUvt: normalizeDecimalText(b.incomeLowerUvt),
         incomeUpperUvt: normalizeDecimalText(b.incomeUpperUvt),
         incomeLowerCop: normalizeDecimalText(b.incomeLowerCop),

@@ -3,7 +3,6 @@ import {
   meetsPublishThreshold,
   validateNormalizedTables,
 } from '../../../domain/services/tax-validation.service.js';
-import type { NormalizedTable } from '../../../domain/schemas/tax-record.schema.js';
 import { normalizedStepOutputSchema, validatedStepOutputSchema } from '../schemas.js';
 
 /**
@@ -16,8 +15,7 @@ export const validateTaxRecordsStep = createStep({
   inputSchema: normalizedStepOutputSchema,
   outputSchema: validatedStepOutputSchema,
   execute: async ({ inputData }) => {
-    const tables = inputData.normalized.tables as unknown as NormalizedTable[];
-    const report = validateNormalizedTables(tables);
+    const report = validateNormalizedTables(inputData.normalized.tables);
 
     const publishable =
       !inputData.outcome.reviewMode &&

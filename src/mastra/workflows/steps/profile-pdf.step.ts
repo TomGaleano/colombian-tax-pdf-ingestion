@@ -1,10 +1,14 @@
 import { createStep } from '@mastra/core/workflows';
 import { z } from 'zod';
+import { profileStepOutputSchema } from '../schemas.js';
 import { readFixtureBytes, currentStorageReference } from '../../../infrastructure/pdf/fixture-resolver.js';
 import { profilePdf } from '../../../infrastructure/pdf/pdf-profiler.js';
 import { createAppDb } from '../../../infrastructure/database/app-db.js';
 import { upsertSourceDocument } from '../../../infrastructure/database/repositories/source-document.repository.js';
-import { markRunRunning } from '../../../infrastructure/database/repositories/ingestion-run.repository.js';
+import {
+  attachIngestionDocumentId,
+  markRunRunning,
+} from '../../../infrastructure/database/repositories/ingestion-run.repository.js';
 
 export const profilePdfStepInput = z.object({
   ingestionRunId: z.string().uuid(),
@@ -14,44 +18,13 @@ export const profilePdfStepInput = z.object({
 /**
  * Step 1 - Profile PDF.
  * Computes SHA-256 and page-level text signals, then persists the source
- * document row before any extraction is attempted (provenance first).
+ * document row before any extraction is attempted (provenance first) and
+ * links the ingestion run to that document (GET /v1/ingestions/:id).
  */
 export const profilePdfStep = createStep({
   id: 'profile-pdf',
   inputSchema: profilePdfStepInput,
-  outputSchema: z.object({
-    ingestionRunId: z.string().uuid(),
-    documentReference: z.string(),
-    document: z.object({
-      id: z.string().uuid(),
-      filename: z.string(),
-      sha256: z.string().length(64),
-      storageReference: z.string(),
-      pageCount: z.number().int(),
-      fileSizeBytes: z.number().int(),
-    }),
-    profile: z.object({
-      hasTextLayer: z.boolean(),
-      extractedTextChars: z.number().int(),
-      textCharsPerPage: z.array(z.number().int()),
-      printableTextRatio: z.number(),
-      tableCandidates: z.number().int(),
-      nativeParseConfidence: z.number(),
-      requiresOcr: z.boolean(),
-      errors: z.array(z.string()),
-      pages: z.array(
-        z.array(
-          z.object({
-            x: z.number(),
-            y: z.number(),
-            width: z.number(),
-            height: z.number(),
-            text: z.string(),
-          }),
-        ),
-      ),
-    }),
-  }),
+  outputSchema: profileStepOutputSchema,
   execute: async ({ inputData }) => {
     const { ingestionRunId, documentReference } = inputData;
     const bytes = await readFixtureBytes(documentReference);
@@ -79,6 +52,7 @@ export const profilePdfStep = createStep({
     });
 
     await markRunRunning(db, ingestionRunId);
+    await attachIngestionDocumentId(db, ingestionRunId, document.id);
 
     return {
       ingestionRunId,
@@ -105,3 +79,4 @@ export const profilePdfStep = createStep({
     };
   },
 });
+

@@ -21,7 +21,9 @@
    curl "https://colombian-tax-pdf-ingestion.server.mastra.cloud/v1/tax-tables?table_type=retencion_salarios&tax_year=2025"
    curl "https://colombian-tax-pdf-ingestion.server.mastra.cloud/v1/withholding-concepts?concept_name=honorarios&filer_type=declarante&tax_year=2025"
    curl https://colombian-tax-pdf-ingestion.server.mastra.cloud/v1/tax-tables/<tableId>      # provenance + brackets
+   curl https://colombian-tax-pdf-ingestion.server.mastra.cloud/v1/health                   # readiness + DB connectivity
    ```
+   Note on health: the Mastra platform serves its own built-in `GET /health` (`{"success":true}`) ahead of custom routes, so the application's DB-probing readiness endpoint lives at `/v1/health` (see ADR 0008).
 7. **Inspect the workflow trace** — every `GET /v1/ingestions/:id` response includes `trace.mastraRunId`. With the same run id open Mastra Studio (local: http://localhost:4111, or the Studio URL above; Workflows → ingest-tax-document) or the platform observability view to see step-by-step spans.
 8. **Verify the fixture contracts** (what makes the numbers trustworthy):
    ```bash
@@ -36,5 +38,5 @@
 10. **Intentional scope boundaries** — single-process worker (ADR 0002), `fixture://` inputs only, schema-level DB isolation with two-database upgrade path (ADR 0006), seeded contract fixtures with deterministic + photorealistic producers (ADR 0005/0007), no review UI/frontend.
 
 Useful extras:
-- OpenAPI drift check: `BASE_URL=<base> pnpm openapi:export -- --check`.
+- OpenAPI drift check: `BASE_URL=<base> pnpm openapi:export -- --check` — CI runs this same check against a booted server on every push (`.github/workflows/ci.yml`, `openapi-drift` job).
 - Production note: the deployment currently holds two ingestion generations (pre- and post-contract-reseed) as distinct documents — regenerated fixtures have different SHA-256 hashes, so they are intentionally distinct documents, each with its own active tables. A fresh database shows only the current generation.

@@ -43,6 +43,7 @@ export class AdapterNotConfiguredError extends Error {
 
 class OpencodeGoExtractionAdapter implements ExtractionAdapter {
   async extractFromText(input: TextExtractionInput): Promise<ExtractionCallResult> {
+    const env = getEnv();
     const apiKey = requireApiKey();
     const result = await generateStructured({
       model: createTextModel(apiKey),
@@ -50,6 +51,7 @@ class OpencodeGoExtractionAdapter implements ExtractionAdapter {
       system: SYSTEM_PROMPT,
       userContent: textExtractionUserPrompt(input.sourceText),
       maxTokens: 8000,
+      timeoutMs: env.LLM_TIMEOUT_MS,
     });
     return {
       result,
@@ -58,6 +60,7 @@ class OpencodeGoExtractionAdapter implements ExtractionAdapter {
   }
 
   async extractFromImages(input: VisionExtractionInput): Promise<ExtractionCallResult> {
+    const env = getEnv();
     const apiKey = requireApiKey();
     const content: Array<
       { type: 'text'; text: string } | { type: 'image'; image: Buffer }
@@ -74,6 +77,7 @@ class OpencodeGoExtractionAdapter implements ExtractionAdapter {
       system: SYSTEM_PROMPT,
       userContent: content,
       maxTokens: 8000,
+      timeoutMs: env.LLM_TIMEOUT_MS,
     });
     return {
       result,

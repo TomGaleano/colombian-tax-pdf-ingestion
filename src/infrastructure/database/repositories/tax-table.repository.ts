@@ -9,123 +9,172 @@ import {
 import type { NormalizedTable } from '../../../domain/schemas/tax-record.schema.js';
 
 /**
+ * Number of attempts for the whole replace transaction when concurrent
+ * ingestion runs collide on the partial unique index (document_id, source_key).
+ */
+const SUPERSEDE_RETRIES = 3;
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: string }).code === '23505'
+  );
+}
+
+/**
  * Idempotent persistence of validated tables for a document.
  *
  * Policy: the previous active version of each (document, sourceKey) is marked
  * inactive and superseded by the freshly inserted version inside one
  * transaction, so reprocessing never duplicates active rows and readers only
- * ever see complete active versions.
+ * ever see complete active versions. Any active row whose sourceKey the run no
+ * longer produces (e.g. the extractor labels a table with a different tax
+ * year) is also deactivated so stale active rows are never orphaned.
+ *
+ * Concurrency: the transaction locks all active rows of the document with
+ * FOR UPDATE (serializing concurrent ingests of the same document) and retries
+ * once on any residual partial-unique-index violation.
  */
 export async function replaceDocumentTables(
   db: AppDatabase,
   documentId: string,
   tables: NormalizedTable[],
 ): Promise<string[]> {
-  return db.transaction(async tx => {
-    const insertedIds: string[] = [];
-    const supersededOldIds: Array<{ sourceKey: string; oldIds: string[] }> = [];
+  for (let attempt = 0; attempt < SUPERSEDE_RETRIES; attempt++) {
+    try {
+      return await db.transaction(async tx => {
+        const insertedIds: string[] = [];
 
-    // Supersede previous active versions BEFORE inserting so the partial
-    // unique index slot for each natural key frees up.
-    for (const table of tables) {
-      const oldRows = await tx
-        .select({ id: taxTables.id })
-        .from(taxTables)
-        .where(
-          and(
-            eq(taxTables.documentId, documentId),
-            eq(taxTables.sourceKey, table.sourceKey),
-            eq(taxTables.isActive, 1),
-          ),
+        // Serialize concurrent ingests of the same document: lock all active
+        // table rows so another transaction cannot interleave its
+        // supersede-then-insert between ours.
+        await tx.execute(
+          sql`select ${taxTables.id} from ${taxTables} where ${taxTables.documentId} = ${documentId} and ${taxTables.isActive} = 1 for update`,
         );
-      if (oldRows.length > 0) {
-        await tx
-          .update(taxTables)
-          .set({
-            isActive: 0,
-            effectiveTo: sql`coalesce(${taxTables.effectiveTo}, current_date)`,
-          })
-          .where(
-            and(
-              eq(taxTables.documentId, documentId),
-              eq(taxTables.sourceKey, table.sourceKey),
-              eq(taxTables.isActive, 1),
-            ),
-          );
-        supersededOldIds.push({ sourceKey: table.sourceKey, oldIds: oldRows.map(r => r.id) });
+
+        // Snapshot the active rows and wholesale-supersede BEFORE inserting so
+        // the partial unique index slot for each natural key frees up.
+        const activeRows = await tx
+          .select({ id: taxTables.id, sourceKey: taxTables.sourceKey })
+          .from(taxTables)
+          .where(and(eq(taxTables.documentId, documentId), eq(taxTables.isActive, 1)));
+        const producedKeys = new Set(tables.map(t => t.sourceKey));
+        const supersededIds = activeRows.filter(r => producedKeys.has(r.sourceKey)).map(r => r.id);
+        const orphanedIds = activeRows.filter(r => !producedKeys.has(r.sourceKey)).map(r => r.id);
+
+        if (supersededIds.length > 0) {
+          await tx
+            .update(taxTables)
+            .set({
+              isActive: 0,
+              effectiveTo: sql`coalesce(${taxTables.effectiveTo}, current_date)`,
+            })
+            .where(
+              and(
+                eq(taxTables.documentId, documentId),
+                eq(taxTables.isActive, 1),
+                inArray(taxTables.id, supersededIds),
+              ),
+            );
+        }
+        if (orphanedIds.length > 0) {
+          await tx
+            .update(taxTables)
+            .set({
+              isActive: 0,
+              effectiveTo: sql`coalesce(${taxTables.effectiveTo}, current_date)`,
+            })
+            .where(
+              and(
+                eq(taxTables.documentId, documentId),
+                eq(taxTables.isActive, 1),
+                inArray(taxTables.id, orphanedIds),
+              ),
+            );
+        }
+
+        for (const table of tables) {
+          const [inserted] = await tx
+            .insert(taxTables)
+            .values({
+              documentId,
+              sourceKey: table.sourceKey,
+              tableType: table.metadata.tableType,
+              name: table.metadata.name,
+              legalBasis: table.metadata.legalBasis,
+              decreeResolucion: table.metadata.decreeResolucion,
+              taxYear: table.metadata.taxYear,
+              uvtValueCop: table.metadata.uvtValueCop,
+              effectiveFrom: table.metadata.effectiveFrom,
+              effectiveTo: table.metadata.effectiveTo,
+            })
+            .returning({ id: taxTables.id });
+          const newId = inserted!.id;
+          insertedIds.push(newId);
+
+          if (table.brackets.length > 0) {
+            await tx.insert(taxBrackets).values(
+              table.brackets.map(bracket => ({
+                taxTableId: newId,
+                rangeOrder: bracket.rangeOrder,
+                filingStatus: bracket.filingStatus,
+                incomeLowerUvt: bracket.incomeLowerUvt,
+                incomeUpperUvt: bracket.incomeUpperUvt,
+                incomeLowerCop: bracket.incomeLowerCop,
+                incomeUpperCop: bracket.incomeUpperCop,
+                marginalRate: bracket.marginalRate,
+                baseDeductionUvt: bracket.baseDeductionUvt,
+                formulaText: bracket.formulaText,
+                sourcePage: bracket.sourcePage,
+                sourceRow: bracket.sourceRow,
+                sourceEvidence: bracket.sourceEvidence,
+                rawText: bracket.rawText,
+              })),
+            );
+          }
+
+          if (table.concepts.length > 0) {
+            await tx.insert(withholdingConcepts).values(
+              table.concepts.map(concept => ({
+                taxTableId: newId,
+                conceptName: concept.conceptName,
+                conceptCode: concept.conceptCode,
+                filerType: concept.filerType ?? 'ambos',
+                minBaseUvt: concept.minBaseUvt,
+                minBaseCop: concept.minBaseCop,
+                rate: concept.rate,
+                legalArticle: concept.legalArticle,
+                sourcePage: concept.sourcePage,
+                sourceRow: concept.sourceRow,
+                sourceEvidence: concept.sourceEvidence,
+                rawText: concept.rawText,
+              })),
+            );
+          }
+        }
+
+        // Link history: point superseded versions at their replacement.
+        for (let i = 0; i < tables.length; i++) {
+          const sourceKey = tables[i]!.sourceKey;
+          const newId = insertedIds[i];
+          const oldIds = activeRows.filter(r => r.sourceKey === sourceKey).map(r => r.id);
+          if (!newId || oldIds.length === 0) continue;
+          await tx.update(taxTables).set({ supersededBy: newId }).where(inArray(taxTables.id, oldIds));
+        }
+
+        return insertedIds;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error) && attempt < SUPERSEDE_RETRIES - 1) {
+        continue;
       }
+      throw error;
     }
-
-    for (const table of tables) {
-      const [inserted] = await tx
-        .insert(taxTables)
-        .values({
-          documentId,
-          sourceKey: table.sourceKey,
-          tableType: table.metadata.tableType,
-          name: table.metadata.name,
-          legalBasis: table.metadata.legalBasis,
-          decreeResolucion: table.metadata.decreeResolucion,
-          taxYear: table.metadata.taxYear,
-          uvtValueCop: table.metadata.uvtValueCop,
-          effectiveFrom: table.metadata.effectiveFrom,
-          effectiveTo: table.metadata.effectiveTo,
-        })
-        .returning({ id: taxTables.id });
-      const newId = inserted!.id;
-      insertedIds.push(newId);
-
-      if (table.brackets.length > 0) {
-        await tx.insert(taxBrackets).values(
-          table.brackets.map(bracket => ({
-            taxTableId: newId,
-            rangeOrder: bracket.rangeOrder,
-            incomeLowerUvt: bracket.incomeLowerUvt,
-            incomeUpperUvt: bracket.incomeUpperUvt,
-            incomeLowerCop: bracket.incomeLowerCop,
-            incomeUpperCop: bracket.incomeUpperCop,
-            marginalRate: bracket.marginalRate,
-            baseDeductionUvt: bracket.baseDeductionUvt,
-            formulaText: bracket.formulaText,
-            sourcePage: bracket.sourcePage,
-            sourceRow: bracket.sourceRow,
-            sourceEvidence: bracket.sourceEvidence,
-            rawText: bracket.rawText,
-          })),
-        );
-      }
-
-      if (table.concepts.length > 0) {
-        await tx.insert(withholdingConcepts).values(
-          table.concepts.map(concept => ({
-            taxTableId: newId,
-            conceptName: concept.conceptName,
-            conceptCode: concept.conceptCode,
-            filerType: concept.filerType ?? 'ambos',
-            minBaseUvt: concept.minBaseUvt,
-            minBaseCop: concept.minBaseCop,
-            rate: concept.rate,
-            legalArticle: concept.legalArticle,
-            sourcePage: concept.sourcePage,
-            sourceRow: concept.sourceRow,
-            sourceEvidence: concept.sourceEvidence,
-            rawText: concept.rawText,
-          })),
-        );
-      }
-    }
-
-    // Link history: point superseded versions at their replacement.
-    for (let i = 0; i < tables.length; i++) {
-      const sourceKey = tables[i]!.sourceKey;
-      const newId = insertedIds[i];
-      const oldIds = supersededOldIds.find(e => e.sourceKey === sourceKey)?.oldIds ?? [];
-      if (!newId || oldIds.length === 0) continue;
-      await tx.update(taxTables).set({ supersededBy: newId }).where(inArray(taxTables.id, oldIds));
-    }
-
-    return insertedIds;
-  });
+  }
+  // Unreachable: loop always returns or throws.
+  throw new Error('replaceDocumentTables exhausted retries');
 }
 
 export interface ListTaxTablesFilters {

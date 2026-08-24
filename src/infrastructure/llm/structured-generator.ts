@@ -56,8 +56,11 @@ export async function generateStructured<T extends z.ZodType>(options: {
   system: string;
   userContent: string | Array<{ type: 'text'; text: string } | { type: 'image'; image: Buffer }>;
   maxTokens?: number;
+  /** Per-attempt timeout; a hung provider aborts instead of blocking the run forever. */
+  timeoutMs?: number;
 }): Promise<z.infer<T>> {
   const { model, schema, system, userContent } = options;
+  const timeoutMs = options.timeoutMs ?? 90_000;
   const jsonSchema = z.toJSONSchema(schema, { io: 'output' });
   const schemaBlock = [
     'You MUST respond with a single JSON object conforming EXACTLY to this JSON Schema.',
@@ -90,6 +93,8 @@ export async function generateStructured<T extends z.ZodType>(options: {
       system,
       messages: [{ role: 'user', content: attemptParts }],
       maxOutputTokens: options.maxTokens,
+      // Bounded patience: aborts a hung provider call per attempt.
+      abortSignal: AbortSignal.timeout(timeoutMs),
     });
 
     try {

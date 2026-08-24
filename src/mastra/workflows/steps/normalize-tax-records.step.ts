@@ -1,6 +1,7 @@
 import { createStep } from '@mastra/core/workflows';
 import { normalizeExtractionResults } from '../../../domain/services/record-normalizer.service.js';
 import { buildTableSourceKey } from '../../../domain/services/record-normalizer.service.js';
+import type { TableMetadata } from '../../../domain/schemas/tax-record.schema.js';
 import { mergedExtractionSchema, normalizedStepOutputSchema } from '../schemas.js';
 
 /**
@@ -25,12 +26,7 @@ export const normalizeTaxRecordsStep = createStep({
         continue;
       }
       // Prefer metadata that carries more declared information.
-      existing.metadata = {
-        ...existing.metadata,
-        ...Object.fromEntries(
-          Object.entries(table.metadata).filter(([, v]) => v !== null && v !== undefined),
-        ),
-      } as typeof existing.metadata;
+      existing.metadata = mergeTableMetadata(existing.metadata, table.metadata);
       existing.brackets.push(...table.brackets);
       existing.concepts.push(...table.concepts);
     }
@@ -53,3 +49,17 @@ export const normalizeTaxRecordsStep = createStep({
     };
   },
 });
+
+/** Declared values win; nulls never overwrite information. */
+function mergeTableMetadata(base: TableMetadata, extra: TableMetadata): TableMetadata {
+  return {
+    tableType: extra.tableType ?? base.tableType,
+    name: extra.name ?? base.name,
+    legalBasis: extra.legalBasis ?? base.legalBasis,
+    decreeResolucion: extra.decreeResolucion ?? base.decreeResolucion,
+    taxYear: extra.taxYear ?? base.taxYear,
+    uvtValueCop: extra.uvtValueCop ?? base.uvtValueCop,
+    effectiveFrom: extra.effectiveFrom ?? base.effectiveFrom,
+    effectiveTo: extra.effectiveTo ?? base.effectiveTo,
+  };
+}

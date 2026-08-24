@@ -3,20 +3,23 @@ import { registerApiRoute } from '@mastra/core/server';
 import { createAppDb } from '../../infrastructure/database/app-db.js';
 
 /**
- * GET /health - public liveness/readiness probe.
- * Reports application-database connectivity so evaluators can distinguish an
- * API problem from a database problem.
+ * GET /v1/health - public liveness/readiness probe with database connectivity.
+ *
+ * Note: the Mastra platform registers its own built-in GET /health
+ * ({ success: true }) ahead of every custom route, so a richer readiness probe
+ * cannot live at that exact path. Liveness stays on the platform endpoint;
+ * application/database readiness is served here.
  */
-export const healthRoute = registerApiRoute('/health', {
+export const healthRoute = registerApiRoute('/v1/health', {
   method: 'GET',
   requiresAuth: false,
   openapi: {
-    summary: 'Health check',
-    description: 'Returns service liveness and application database connectivity.',
+    summary: 'Readiness check (application database connectivity)',
+    description: 'Returns service readiness and application database connectivity.',
     tags: ['System'],
     responses: {
       200: {
-        description: 'Service healthy (database reachable)',
+        description: 'Service ready (database reachable)',
         content: {
           'application/json': {
             schema: {

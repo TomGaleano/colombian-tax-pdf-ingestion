@@ -120,6 +120,7 @@ export type RouteDecision = z.infer<typeof routeDecisionSchema>;
 /** Normalized bracket after deterministic number/percent conversion. */
 export const normalizedBracketSchema = z.object({
   rangeOrder: z.number().int().nonnegative(),
+  filingStatus: z.string().trim().nullable(),
   incomeLowerUvt: canonicalDecimal.nullable(),
   incomeUpperUvt: canonicalDecimal.nullable(),
   incomeLowerCop: canonicalDecimal.nullable(),

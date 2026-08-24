@@ -51,6 +51,8 @@ export const ingestionRuns = appSchema.table(
     id: uuid().primaryKey().defaultRandom(),
     documentId: uuid('document_id').references(() => sourceDocuments.id),
     mastraRunId: text('mastra_trace_id'),
+    /** Client-supplied idempotency key: a retry with the same key never duplicates a run. */
+    idempotencyKey: text('idempotency_key'),
     status: text().notNull().default('queued'),
     selectedRoute: text('selected_route'),
     routeConfidence: numeric('route_confidence', { precision: 6, scale: 4 }),
@@ -69,6 +71,7 @@ export const ingestionRuns = appSchema.table(
   },
   table => [
     index('ingestion_runs_document_idx').on(table.documentId),
+    uniqueIndex('ingestion_runs_idempotency_key_unique').on(table.idempotencyKey),
     check(
       'ingestion_runs_status_check',
       sql`${table.status} in ('queued', 'running', 'succeeded', 'partial', 'failed', 'manual_review')`,
@@ -118,6 +121,7 @@ export const taxBrackets = appSchema.table(
       .notNull()
       .references(() => taxTables.id, { onDelete: 'cascade' }),
     rangeOrder: integer('range_order').notNull(),
+    filingStatus: text('filing_status'),
     incomeLowerUvt: numeric('income_lower_uvt', { precision: 14, scale: 2 }),
     incomeUpperUvt: numeric('income_upper_uvt', { precision: 14, scale: 2 }),
     incomeLowerCop: numeric('income_lower_cop', { precision: 16, scale: 2 }),
@@ -136,6 +140,10 @@ export const taxBrackets = appSchema.table(
     check(
       'tax_brackets_bounds_non_negative',
       sql`(${table.incomeLowerUvt} is null or ${table.incomeLowerUvt} >= 0) and (${table.incomeUpperUvt} is null or ${table.incomeUpperUvt} >= 0)`,
+    ),
+    check(
+      'tax_brackets_cop_bounds_non_negative',
+      sql`(${table.incomeLowerCop} is null or ${table.incomeLowerCop} >= 0) and (${table.incomeUpperCop} is null or ${table.incomeUpperCop} >= 0)`,
     ),
     check(
       'tax_brackets_rate_range',

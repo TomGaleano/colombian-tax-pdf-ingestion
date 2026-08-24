@@ -11,6 +11,7 @@ import { PARSER_VERSION } from '../constants/taxonomy';
 import {
   normalizeDecimalText,
   normalizeRate,
+  normalizeUvtValueCop,
   uvtToCop,
 } from './number-normalization.service';
 
@@ -27,6 +28,7 @@ function normalizeBracket(
 ): NormalizedBracket {
   return {
     rangeOrder: order,
+    filingStatus: proposal.filingStatus?.trim() || null,
     incomeLowerUvt: normalizeDecimalText(proposal.incomeLowerUvt),
     incomeUpperUvt: normalizeDecimalText(proposal.incomeUpperUvt),
     incomeLowerCop:
@@ -82,7 +84,7 @@ export function normalizeExtractionResults(results: ExtractionResult[]): Normali
     const metadata = { ...result.metadata };
     let uvtValueCop: string | null;
     try {
-      uvtValueCop = normalizeDecimalText(metadata.uvtValueCop);
+      uvtValueCop = normalizeUvtValueCop(metadata.uvtValueCop);
     } catch (error) {
       normalizationErrors.push({
         recordIndex: -1,
@@ -106,11 +108,11 @@ export function normalizeExtractionResults(results: ExtractionResult[]): Normali
       }
     });
 
-    // Open-ended upper bounds already arrive as null from extractors; any
-    // leftover "en adelante"-style text is cleared here deterministically.
+    // Open-ended upper bounds: any "en adelante"-style marker in the raw row
+    // text or the formula must clear the derived upper bound deterministically.
     for (const bracket of brackets) {
-      if (/en\s+adelante|en adelante/i.test(bracket.formulaText ?? '')) continue;
-      if (bracket.rawText && /en\s+adelante/i.test(bracket.rawText)) {
+      const evidenceText = `${bracket.rawText ?? ''} ${bracket.formulaText ?? ''}`;
+      if (/\ben\s+adelante\b/i.test(evidenceText)) {
         bracket.incomeUpperUvt = null;
         bracket.incomeUpperCop = null;
       }
@@ -128,3 +130,24 @@ export function normalizeExtractionResults(results: ExtractionResult[]): Normali
 }
 
 export const currentParserVersion: string = PARSER_VERSION;
+
+/**
+ * Merge per-page (or per-chunk) extraction results into one candidate.
+ * Metadata merges by "declared wins": null fields from one page never
+ * overwrite values already seen. Records are concatenated in page order.
+ */
+export function mergeExtractionResults(results: ExtractionResult[]): ExtractionResult {
+  const metadata = results.slice(1).reduce((acc, meta) => {
+    return {
+      tableType: meta.metadata.tableType ?? acc.tableType,
+      name: meta.metadata.name ?? acc.name,
+      legalBasis: meta.metadata.legalBasis ?? acc.legalBasis,
+      decreeResolucion: meta.metadata.decreeResolucion ?? acc.decreeResolucion,
+      taxYear: meta.metadata.taxYear ?? acc.taxYear,
+      uvtValueCop: meta.metadata.uvtValueCop ?? acc.uvtValueCop,
+      effectiveFrom: meta.metadata.effectiveFrom ?? acc.effectiveFrom,
+      effectiveTo: meta.metadata.effectiveTo ?? acc.effectiveTo,
+    };
+  }, results[0]!.metadata);
+  return { metadata, records: results.flatMap(r => r.records) };
+}

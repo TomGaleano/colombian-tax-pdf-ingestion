@@ -33,7 +33,7 @@ export const persistTaxRecordsStep = createStep({
 
     const db = createAppDb();
     const report = await import('../../../domain/services/tax-validation.service.js').then(m =>
-      m.validateNormalizedTables(inputData.normalized.tables as never),
+      m.validateNormalizedTables(inputData.normalized.tables),
     );
 
     const tableIds = await replaceDocumentTables(

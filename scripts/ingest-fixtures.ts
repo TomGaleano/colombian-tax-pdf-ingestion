@@ -42,7 +42,7 @@ async function runInProcess(): Promise<void> {
   for (const entry of manifest.fixtures) {
     if (onlyFixture && entry.filename !== onlyFixture) continue;
     const run = await workflow.createRun();
-    const ingestion = await createIngestionRun(db, null);
+    const ingestion = await createIngestionRun(db, {});
     const result = await run.start({
       inputData: { ingestionRunId: ingestion.id, documentReference: `fixture://${entry.filename}` },
     });

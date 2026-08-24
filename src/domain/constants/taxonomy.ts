@@ -22,9 +22,17 @@ export type TableType = (typeof TABLE_TYPES)[number];
 export type FilerType = (typeof FILER_TYPES)[number];
 
 /** Bumped whenever deterministic parsing/normalization logic changes. */
-export const PARSER_VERSION = '1.0.0';
+export const PARSER_VERSION = '1.1.0';
 /** Bumped whenever LLM prompts or structured-output schemas change. */
 export const PROMPT_VERSION = '1.0.0';
+/** Max parallel vision-model extraction calls (in-process concurrency cap). */
+export const VISION_PAGE_CONCURRENCY = 2;
+/** Default per LLM call timeout; hung providers may not block a run forever. */
+export const LLM_TIMEOUT_MS = 90_000;
+/** Max concurrent ingestion pipelines in this single-worker process. */
+export const INGESTION_CONCURRENCY_LIMIT = 2;
+/** Requests allowed per API key per rate window before 429 (POST /v1/ingestions). */
+export const INGESTION_RATE_LIMIT_PER_MINUTE = 60;
 
 /**
  * Deterministic routing thresholds. Stored alongside every classification so

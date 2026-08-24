@@ -1,9 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { resetTestDatabase } from '../helpers/reset-db.js';
 import { closeAppDb, createAppDb } from '../../src/infrastructure/database/app-db.js';
-import { taxBrackets, taxTables } from '../../src/infrastructure/database/schema/index.js';
+import {
+  sourceDocuments,
+  taxBrackets,
+  taxTables,
+} from '../../src/infrastructure/database/schema/index.js';
+import { replaceDocumentTables } from '../../src/infrastructure/database/repositories/tax-table.repository.js';
+import type { NormalizedTable } from '../../src/domain/schemas/tax-record.schema.js';
 import { mastra } from '../../src/mastra/index.js';
 import {
   getExtractionAdapter,
@@ -189,6 +195,11 @@ describe.sequential('ingestion workflow persistence', () => {
 
       const allTables = await db.select().from(taxTables);
       expect(allTables.length).toBe(2);
+      // Supersession linkage: the deactivated version points at its successor.
+      const superseded = allTables.find(t => t.isActive === 0)!;
+      expect(superseded.supersededBy).toBe(activeTables[0]!.id);
+      expect(superseded.effectiveTo).not.toBeNull();
+
       const activeBrackets = await db
         .select()
         .from(taxBrackets)
@@ -244,4 +255,111 @@ describe.sequential('ingestion workflow persistence', () => {
     },
     RUN_TIMEOUT,
   );
+
+  describe.skipIf(!process.env.TEST_DATABASE_URL)('replaceDocumentTables policy', () => {
+    async function insertDocument(db: ReturnType<typeof createAppDb>): Promise<string> {
+      const [doc] = await db
+        .insert(sourceDocuments)
+        .values({
+          filename: `repo-test-${crypto.randomUUID()}.pdf`,
+          sha256: crypto.randomUUID().replaceAll('-', ''),
+          pageCount: 1,
+          fileSizeBytes: 1024,
+          storageReference: `fixture://repo-test.pdf#${crypto.randomUUID().slice(0, 12)}`,
+          extractionRoute: 'native',
+          extractionConfidence: null,
+          profile: {},
+        })
+        .returning({ id: sourceDocuments.id });
+      return doc!.id;
+    }
+
+    function tableForKey(sourceKey: string, taxYear: number): NormalizedTable {
+      const upper = String(90 + taxYear);
+      return {
+        sourceKey,
+        metadata: {
+          tableType: 'retencion_salarios',
+          name: null,
+          legalBasis: 'Artículo 383 Estatuto Tributario',
+          decreeResolucion: null,
+          taxYear,
+          uvtValueCop: '46096',
+          effectiveFrom: `${taxYear}-01-01`,
+          effectiveTo: null,
+        },
+        brackets: [
+          {
+            rangeOrder: 0,
+            filingStatus: null,
+            incomeLowerUvt: '0',
+            incomeUpperUvt: upper,
+            incomeLowerCop: '0',
+            incomeUpperCop: String(Number(upper) * 46096),
+            marginalRate: '0.19',
+            baseDeductionUvt: null,
+            formulaText: null,
+            sourcePage: 1,
+            sourceRow: '1',
+            sourceEvidence: `row for ${taxYear}`,
+            rawText: `0 - ${upper}`,
+          },
+        ],
+        concepts: [],
+      };
+    }
+
+    it('links superseded versions to their replacement', async () => {
+      const db = createAppDb();
+      const documentId = await insertDocument(db);
+      await replaceDocumentTables(db, documentId, [tableForKey('retencion_salarios:2025', 2025)]);
+      const replacementIds = await replaceDocumentTables(db, documentId, [
+        tableForKey('retencion_salarios:2025', 2025),
+      ]);
+
+      const rows = await db.select().from(taxTables).where(eq(taxTables.documentId, documentId));
+      const active = rows.filter(r => r.isActive === 1);
+      const inactive = rows.filter(r => r.isActive === 0);
+      expect(active.map(r => r.id)).toEqual(replacementIds);
+      expect(inactive).toHaveLength(1);
+      expect(inactive[0]!.supersededBy).toBe(replacementIds[0]);
+      expect(inactive[0]!.effectiveTo).not.toBeNull();
+    });
+
+    it('deactivates orphaned active rows when the extracted tax year drifts', async () => {
+      const db = createAppDb();
+      const documentId = await insertDocument(db);
+      await replaceDocumentTables(db, documentId, [tableForKey('retencion_salarios:2025', 2025)]);
+      // A re-run whose extractor now labels the table with a different year
+      // must not leave the 2025 version active forever.
+      await replaceDocumentTables(db, documentId, [tableForKey('retencion_salarios:2026', 2026)]);
+
+      const active = await db
+        .select()
+        .from(taxTables)
+        .where(and(eq(taxTables.documentId, documentId), eq(taxTables.isActive, 1)));
+      expect(active.map(r => r.sourceKey)).toEqual(['retencion_salarios:2026']);
+    });
+
+    it('serializes concurrent replacements of one document without unique-index failures', async () => {
+      const db = createAppDb();
+      const documentId = await insertDocument(db);
+
+      const results = await Promise.all([
+        replaceDocumentTables(db, documentId, [tableForKey('retencion_salarios:2025', 2025)]),
+        replaceDocumentTables(db, documentId, [tableForKey('retencion_salarios:2025', 2025)]),
+      ]);
+      for (const ids of results) {
+        expect(ids).toHaveLength(1);
+      }
+
+      const rows = await db.select().from(taxTables).where(eq(taxTables.documentId, documentId));
+      expect(rows.filter(r => r.isActive === 1)).toHaveLength(1);
+      // Both runs committed: exactly one supersession chain, no lost update.
+      expect(rows).toHaveLength(2);
+      const activeRow = rows.find(r => r.isActive === 1)!;
+      const inactiveRow = rows.find(r => r.isActive === 0)!;
+      expect(inactiveRow.supersededBy).toBe(activeRow.id);
+    }, 30_000);
+  });
 });

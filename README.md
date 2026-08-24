@@ -13,8 +13,8 @@ A TypeScript service that ingests Colombian tax-table PDFs, extracts normalized 
 | OpenAPI document | `<base>/api/openapi.json` |
 | Swagger UI | `<base>/swagger-ui` |
 
-Public: `GET /health`, all `GET /v1/tax-*` and `GET /v1/withholding-concepts`.
-API-key protected (`X-API-Key`): `POST /v1/ingestions`, `GET /v1/ingestions/:id`, and every built-in Mastra workflow endpoint.
+Public: `GET /health` (platform liveness), `GET /v1/health` (readiness + DB connectivity), all `GET /v1/tax-*` and `GET /v1/withholding-concepts`.
+API-key protected (`X-API-Key`): `POST /v1/ingestions`, `GET /v1/ingestions/:id`, and every built-in Mastra workflow endpoint. Ingestion POSTs support an optional `Idempotency-Key` header for safe network retries and are admission-controlled (per-key rate limit + queue-depth cap, `429` when exceeded).
 
 ## Architecture
 
@@ -38,8 +38,9 @@ Key properties:
 
 - **Deterministic-first**: an explainable classifier picks one of four routes; models may propose rows but deterministic code decides what is stored.
 - **Provenance first-class**: every persisted bracket/concept carries document hash, page, row evidence and raw text.
-- **Idempotent**: reprocessing a document supersedes its previous active tables inside one transaction; natural-key uniqueness prevents duplicate active rows.
+- **Idempotent**: reprocessing a document supersedes its previous active tables inside one transaction; natural-key uniqueness prevents duplicate active rows; optional `Idempotency-Key` makes POST retries safe.
 - **Quarantine**: insufficient-confidence documents end in `manual_review`; no partial publication of unvalidated data.
+- **Bounded resources** (ADR 0008): per-page parallel vision extraction with a concurrency cap, LLM call timeouts, per-key rate limiting, durable queue-depth cap with `429`, and a stale-run recovery sweep.
 
 Details: [`docs/ingestion-pipeline.md`](docs/ingestion-pipeline.md), [`docs/c4-components.md`](docs/c4-components.md), [`docs/data-model.md`](docs/data-model.md).
 
@@ -81,8 +82,11 @@ pnpm dev                      # http://localhost:4111  (Swagger UI at /swagger-u
 ## API examples
 
 ```bash
-# Health
+# Platform liveness (built-in)
 curl http://localhost:4111/health
+
+# Readiness + database connectivity (application endpoint)
+curl http://localhost:4111/v1/health
 
 # List active tables (public)
 curl "http://localhost:4111/v1/tax-tables?table_type=retencion_salarios&tax_year=2025"
@@ -93,9 +97,10 @@ curl http://localhost:4111/v1/tax-tables/<tableId>
 # Withholding concepts filtered
 curl "http://localhost:4111/v1/withholding-concepts?concept_name=honorarios&filer_type=declarante&tax_year=2025"
 
-# Start ingestion (protected, returns 202 immediately)
+# Start ingestion (protected, returns 202 immediately; Idempotency-Key optional)
 curl -X POST http://localhost:4111/v1/ingestions \
   -H "Content-Type: application/json" -H "X-API-Key: $KEY" \
+  -H "Idempotency-Key: my-retry-safe-key-1" \
   -d '{"documentReference":"fixture://01-native-clean.pdf"}'
 
 # Poll status (protected): status, route, counts, validation score, trace link
