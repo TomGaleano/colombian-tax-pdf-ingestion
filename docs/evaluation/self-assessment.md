@@ -33,11 +33,11 @@ Driven by the external 7.5/10 review; each item closes a flagged weakness.
 - Built-in Mastra endpoints appear in the served OpenAPI document alongside custom routes; they are auth-protected but not removable from the generated spec. `/health` itself is platform-owned (`{"success":true}`); readiness probing lives at `/v1/health`.
 - Per-page vision extraction changes multi-page behavior: recorded adapter snapshots represent whole-document results, so re-recording goldens after adding multi-page scan fixtures requires per-page recordings (current fixtures are single-page scans and replay unchanged).
 - No retry/backoff around transient DB failures inside steps; workflow failure marks the run failed with reason (recovery sweep cleans stranded rows).
-- Production currently holds two ingestion generations (pre- and post-reseed fixtures) as distinct documents; a clean evaluator run can `--reset` locally, but production history is intentionally retained as audit evidence. Production also needs a redeploy to pick up these changes (documented shape differences — e.g. `/v1/health`, `Idempotency-Key` — are code-current but deploy-pending).
+- Production currently holds two ingestion generations (pre- and post-reseed fixtures) as distinct documents; a clean evaluator run can `--reset` locally, but production history is intentionally retained as audit evidence. Production was redeployed after this milestone and verified live (see Deployment verification below); documented shape differences (`/v1/health`, `Idempotency-Key`) are live.
 - Live E2E and live golden recording consume opencode-go quota and take ~5 minutes; they are strictly opt-in.
 
 ### Unverified assumptions
-None material remaining beyond the pending redeploy noted above. Platform runtime, deploy bundling of fixtures, live routing, extraction, persistence, and read paths were verified empirically in prior milestones; this milestone's additions are covered by the expanded unit/integration/golden suites.
+None material remaining. Platform runtime, deploy bundling of fixtures, live routing, extraction, persistence, and read paths were verified empirically in prior milestones; this milestone's additions are covered by the expanded unit/integration/golden suites and by the post-deploy live checks recorded above.
 
 ### Confidence level
 High (0.93). Every acceptance criterion has executed evidence; the three previously weak spots — parallelism, admission control, normalization edge cases — now have deterministic implementations with regression tests rather than reasoning alone.
@@ -79,6 +79,9 @@ Both are now structurally impossible: prompts are built from the contract, and C
 - No retry/backoff around transient DB failures inside steps; workflow failure marks the run failed with reason.
 - Production currently holds two ingestion generations (pre- and post-reseed fixtures) as distinct documents; a clean evaluator run can `--reset` locally, but production history is intentionally retained as audit evidence.
 - Live E2E and live golden recording consume opencode-go quota and take ~5 minutes; they are strictly opt-in.
+
+### Deployment verification (post-hardening)
+Migration 0002 applied to Railway (`idempotency_key`, `filing_status`, COP CHECKs), then `mastra deploy --env-file .env.production --yes` succeeded. Live checks over HTTPS: platform `/health` liveness, `/v1/health` readiness with database up, fixture 01 ingestion → `succeeded` / native / 7 accepted / `parserVersion 1.1.0` / document linked in run status, `Idempotency-Key` retry returned the same run with `reused:true`, committed OpenAPI contract matches the served spec (`--check` green), and GET tax-tables serves persisted rows.
 
 ### Unverified assumptions
 None material remaining. Platform runtime, deploy bundling of fixtures, live routing, extraction, persistence, and read paths were all verified empirically.
